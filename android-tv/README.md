@@ -1,6 +1,6 @@
 # Android TV 客户端
 
-`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。当前代码版本为 `0.6.1`，修复部分 Sony/Android TV 无法从 `.apk.part` 临时文件读取签名、进而误报“更新包签名与清单不一致”的兼容问题；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/latest)。应用包含三栏首页、统一遥控器焦点视觉、可滚动设置与诊断区域和具名 TV banner。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已建立，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
+`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。`0.6.1` 已于 2026-11-28 发布，修复部分 Sony/Android TV 无法从 `.apk.part` 临时文件读取签名、进而误报“更新包签名与清单不一致”的兼容问题；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.6.1)。应用包含三栏首页、统一遥控器焦点视觉、可滚动设置与诊断区域和具名 TV banner。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
 
 ## 已实现
 
