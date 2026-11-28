@@ -49,7 +49,7 @@ make live-check
 - `docs/`：网络拓扑、操作流程、故障排查、EPG 限制和 Android TV 应用规划。
 - `android-tv/`：Kotlin/Compose、Media3、Room 和 Hilt 实现的原生电视客户端。
 
-电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。当前代码版本为 `0.6.1`，修复部分 Sony/Android TV 在读取临时更新 APK 证书时误报“更新包签名与清单不一致”的兼容问题；`0.6.0` 用户遇到该错误时需要手动安装一次 `0.6.1`，之后再使用应用内自动更新。首页采用分组、频道和节目单三栏布局，主要遥控器操作具有统一的高对比焦点态，设置与诊断区域支持独立滚动；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/latest)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。物理电视 4K、长时间播放和回滚仍属于独立验收项。
+电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.6.1` 已于 2026-11-28 发布，修复部分 Sony/Android TV 在读取临时更新 APK 证书时误报“更新包签名与清单不一致”的兼容问题；`0.6.0` 用户遇到该错误时需要手动安装一次 `0.6.1`，之后再使用应用内自动更新。首页采用分组、频道和节目单三栏布局，主要遥控器操作具有统一的高对比焦点态，设置与诊断区域支持独立滚动；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.6.1)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。物理电视 4K、长时间播放和回滚仍属于独立验收项。
 
 ## 安全要求
 
