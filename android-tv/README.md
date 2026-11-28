@@ -1,6 +1,6 @@
 # Android TV 客户端
 
-`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。当前版本 `0.6.0` 已于 2026-11-19 发布，包含三栏首页、统一遥控器焦点视觉、可滚动设置与诊断区域和具名 TV banner；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.6.0)。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。用户于 2026-11-16 决定暂时跳过真实设备验证；物理电视遥控器、4K 解码、长时间播放、手机实网扫码和同签名升级/回滚均保留为延期项，不视为已经通过。
+`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。当前代码版本为 `0.6.1`，修复部分 Sony/Android TV 无法从 `.apk.part` 临时文件读取签名、进而误报“更新包签名与清单不一致”的兼容问题；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/latest)。应用包含三栏首页、统一遥控器焦点视觉、可滚动设置与诊断区域和具名 TV banner。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已建立，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
 
 ## 已实现
 
@@ -26,6 +26,7 @@
 - Leanback 启动入口、横屏全屏、无触摸屏依赖和带“家庭电视”名称的电视 banner。
 - 正式版启动两秒后异步检查 GitHub Release，每 24 小时最多自动检查一次；设置页可手动检查。
 - 下载 APK 后校验清单大小、SHA-256、包名、版本号和签名证书，再交给 Android 系统确认安装。
+- 临时下载文件保持 `.apk` 扩展名；Android 9 及以上读取 `signingInfo` 失败时回退到兼容的 `signatures` 字段，仍然同时校验清单证书和当前应用证书，不降低安全边界。
 - 开发版包名为 `com.wangjingfei.hometv.debug`，不会尝试安装正式版更新，避免形成两个包或破坏签名升级链。
 
 详细产品与验收基线见[《Android TV 应用详细设计》](../docs/android-tv-player.md)，当前验证结果见[《Android TV 开发验证记录》](../docs/android-tv-test-report.md)。
@@ -59,7 +60,7 @@ adb shell am start -n com.wangjingfei.hometv.debug/com.wangjingfei.hometv.MainAc
 make android-device-check
 ```
 
-存在多个 ADB 设备时用 `ANDROID_TV_SERIAL=<序列号>` 指定目标。需要同时执行当前 9 项设备测试时运行：
+存在多个 ADB 设备时用 `ANDROID_TV_SERIAL=<序列号>` 指定目标。需要同时执行当前 10 项设备测试时运行：
 
 ```sh
 ./scripts/verify-android-device.sh --with-tests
@@ -70,6 +71,12 @@ make android-device-check
 关键遥控器用例还覆盖首页三栏焦点路径：数字键跳台、频道栏进入节目栏并返回、播放器两级返回，以及设置页双向焦点导航。软件模拟器没有 KVM 时可能需要提高测试等待时间；这不改变生产界面的数字输入时限或浮层自动隐藏时间。
 
 本次界面调整不改变数据库、播放源配置、网络协议或签名链。需要回滚时安装上一正式版本，或在开发环境恢复对应提交后重新构建；收藏、节目单缓存和来源设置不需要迁移。
+
+### 0.6.0 更新签名误报处理
+
+若 `0.5.0` 或 `0.6.0` 在下载并校验更新后显示“更新包签名与清单不一致”，公开 APK 与 `update.json` 本身不需要重新下载或更换签名。旧版客户端在文件仍名为 `.apk.part` 时调用电视系统读取证书，部分 OEM 系统只返回包名和版本、不返回签名，因此产生误报。
+
+该错误发生在旧版客户端内部，无法通过替换服务器清单修复。需要从 GitHub Release 手动下载并安装一次 `0.6.1`；包名与长期签名证书保持不变，Android 系统允许覆盖安装并保留应用数据。安装后未来版本继续使用应用内更新。
 
 卸载开发版即可回滚，不会影响路由器或 NAS：
 
