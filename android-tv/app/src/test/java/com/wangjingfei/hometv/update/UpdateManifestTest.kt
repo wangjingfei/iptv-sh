@@ -2,10 +2,25 @@ package com.wangjingfei.hometv.update
 
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class UpdateManifestTest {
+    @Test
+    fun partialUpdateFileKeepsApkExtensionForOemPackageManagers() {
+        val directory = Files.createTempDirectory("home-tv-update-test").toFile()
+
+        try {
+            val files = updateDownloadFiles(directory, 7)
+
+            assertThat(files.partial.name).isEqualTo("home-tv-7.download.apk")
+            assertThat(files.completed.name).isEqualTo("home-tv-7.apk")
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun parsesAndNormalizesSignedHttpsManifest() {
         val manifest = UpdateManifest.parse(

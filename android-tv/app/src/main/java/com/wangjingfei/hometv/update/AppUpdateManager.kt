@@ -76,8 +76,9 @@ class AppUpdateManager @Inject constructor(
             else -> null
         } ?: return@withContext false
         updateDirectory.mkdirs()
-        val partial = File(updateDirectory, "home-tv-${available.versionCode}.apk.part")
-        val completed = File(updateDirectory, "home-tv-${available.versionCode}.apk")
+        val files = updateDownloadFiles(updateDirectory, available.versionCode)
+        val partial = files.partial
+        val completed = files.completed
         runCatching {
             partial.delete()
             completed.delete()
@@ -221,57 +222,18 @@ class AppUpdateManager @Inject constructor(
 
     private fun verifyApk(file: File, manifest: UpdateManifest) {
         require(sha256(file) == manifest.apkSha256) { "更新包 SHA-256 校验失败" }
-        val archive = archivePackageInfo(file) ?: error("无法读取更新包信息")
-        require(archive.packageName == context.packageName && archive.packageName == manifest.packageName) {
+        val archive = inspectArchivePackage(context, file) ?: error("无法读取更新包信息")
+        require(archive.info.packageName == context.packageName && archive.info.packageName == manifest.packageName) {
             "更新包名与当前应用不一致"
         }
-        require(archive.longVersionCodeCompat() == manifest.versionCode) { "更新包版本与清单不一致" }
+        require(archive.info.longVersionCodeCompat() == manifest.versionCode) { "更新包版本与清单不一致" }
         require(manifest.versionCode > BuildConfig.VERSION_CODE) { "更新版本必须高于当前版本" }
-        val candidateCertificates = archive.certificateDigests()
+        val candidateCertificates = archive.certificateDigests
+        require(candidateCertificates.isNotEmpty()) { "电视系统无法读取更新包签名" }
         require(manifest.certificateSha256 in candidateCertificates) { "更新包签名与清单不一致" }
-        val installedCertificates = installedPackageInfo().certificateDigests()
+        val installedCertificates = inspectInstalledPackage(context).certificateDigests
+        require(installedCertificates.isNotEmpty()) { "电视系统无法读取当前应用签名" }
         require(candidateCertificates.any(installedCertificates::contains)) { "更新包签名与当前应用不一致" }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun archivePackageInfo(file: File): PackageInfo? = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> context.packageManager.getPackageArchiveInfo(
-            file.absolutePath,
-            PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
-        )
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> context.packageManager.getPackageArchiveInfo(
-            file.absolutePath,
-            PackageManager.GET_SIGNING_CERTIFICATES,
-        )
-        else -> context.packageManager.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun installedPackageInfo(): PackageInfo = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> context.packageManager.getPackageInfo(
-            context.packageName,
-            PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
-        )
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> context.packageManager.getPackageInfo(
-            context.packageName,
-            PackageManager.GET_SIGNING_CERTIFICATES,
-        )
-        else -> context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun PackageInfo.longVersionCodeCompat(): Long =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) longVersionCode else versionCode.toLong()
-
-    @Suppress("DEPRECATION")
-    private fun PackageInfo.certificateDigests(): Set<String> {
-        val certificates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val info = signingInfo ?: return emptySet()
-            info.apkContentsSigners
-        } else {
-            signatures
-        }
-        return certificates.orEmpty().map { sha256(it.toByteArray()) }.toSet()
     }
 
     private fun sha256(file: File): String = FileInputStream(file).use { input ->
@@ -284,9 +246,6 @@ class AppUpdateManager @Inject constructor(
         }
         digest.digest().toHex()
     }
-
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
@@ -302,3 +261,71 @@ class AppUpdateManager @Inject constructor(
         const val KEY_LAST_CHECK = "last_check_at"
     }
 }
+
+internal data class UpdateDownloadFiles(val partial: File, val completed: File)
+
+internal fun updateDownloadFiles(directory: File, versionCode: Long): UpdateDownloadFiles = UpdateDownloadFiles(
+    partial = File(directory, "home-tv-$versionCode.download.apk"),
+    completed = File(directory, "home-tv-$versionCode.apk"),
+)
+
+internal data class InspectedPackage(val info: PackageInfo, val certificateDigests: Set<String>)
+
+@Suppress("DEPRECATION")
+internal fun inspectArchivePackage(context: Context, file: File): InspectedPackage? {
+    val packageManager = context.packageManager
+    val modern = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> packageManager.getPackageArchiveInfo(
+            file.absolutePath,
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> packageManager.getPackageArchiveInfo(
+            file.absolutePath,
+            PackageManager.GET_SIGNING_CERTIFICATES,
+        )
+        else -> null
+    }
+    modern?.modernCertificateDigests()?.takeIf { it.isNotEmpty() }?.let { return InspectedPackage(modern, it) }
+    val legacy = packageManager.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES)
+        ?: modern
+        ?: return null
+    return InspectedPackage(legacy, legacy.legacyCertificateDigests())
+}
+
+@Suppress("DEPRECATION")
+internal fun inspectInstalledPackage(context: Context): InspectedPackage {
+    val packageManager = context.packageManager
+    val modern = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+        )
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_SIGNING_CERTIFICATES,
+        )
+        else -> null
+    }
+    modern?.modernCertificateDigests()?.takeIf { it.isNotEmpty() }?.let { return InspectedPackage(modern, it) }
+    val legacy = packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+    return InspectedPackage(legacy, legacy.legacyCertificateDigests())
+}
+
+@Suppress("DEPRECATION")
+internal fun PackageInfo.longVersionCodeCompat(): Long =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) longVersionCode else versionCode.toLong()
+
+@Suppress("DEPRECATION")
+private fun PackageInfo.modernCertificateDigests(): Set<String> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        signingInfo?.apkContentsSigners.orEmpty().map { certificateSha256(it.toByteArray()) }.toSet()
+    } else {
+        emptySet()
+    }
+
+@Suppress("DEPRECATION")
+private fun PackageInfo.legacyCertificateDigests(): Set<String> =
+    signatures.orEmpty().map { certificateSha256(it.toByteArray()) }.toSet()
+
+private fun certificateSha256(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
