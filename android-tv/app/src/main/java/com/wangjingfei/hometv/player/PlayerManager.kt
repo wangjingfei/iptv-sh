@@ -62,8 +62,7 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
 
     fun play(channel: Channel) {
         if (_currentChannel.value?.id == channel.id && player.mediaItemCount > 0) {
-            if (player.playbackState == Player.STATE_IDLE) player.prepare()
-            player.play()
+            if (player.playbackState == Player.STATE_IDLE) restartAtLiveEdge() else player.play()
             return
         }
         _currentChannel.value = channel
@@ -78,15 +77,19 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
         player.play()
     }
 
-    fun retry() {
-        player.prepare()
-        player.play()
-    }
+    fun retry() = restartAtLiveEdge()
 
     fun pause() = player.pause()
 
     fun resumeAtLiveEdge() {
+        player.seekToDefaultPosition()
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+    }
+
+    private fun restartAtLiveEdge() {
+        player.seekToDefaultPosition()
+        player.prepare()
         player.play()
     }
 
