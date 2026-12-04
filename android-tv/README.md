@@ -1,6 +1,6 @@
 # Android TV 客户端
 
-`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。当前候选版本为 `0.6.2`，修复直播在应用进入后台、首帧超时后重试或暂停恢复时沿用旧 HLS 播放位置的问题；恢复时会先回到当前 live edge，避免再次打开同一频道后无声、无画面。`0.6.1` 已于 2026-11-28 发布，正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.6.1)。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
+`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。`0.6.2` 已于 2026-12-04 发布，修复直播在应用进入后台、首帧超时后重试或暂停恢复时沿用旧 HLS 播放位置的问题；恢复时会先回到当前 live edge，避免再次打开同一频道后无声、无画面。正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.6.2)。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
 
 ## 已实现
 
@@ -70,7 +70,7 @@ make android-device-check
 
 关键遥控器用例还覆盖首页三栏焦点路径：数字键跳台、频道栏进入节目栏并返回、播放器两级返回，以及设置页双向焦点导航。软件模拟器没有 KVM 时可能需要提高测试等待时间；这不改变生产界面的数字输入时限或浮层自动隐藏时间。
 
-本次播放恢复修复不改变数据库、播放源配置、网络协议或签名链。需要回滚时安装上一正式版本，或在开发环境恢复对应提交后重新构建；收藏、节目单缓存和来源设置不需要迁移。目标 Sony 电视已复现重复打开后的首帧超时，但 `0.6.2` 候选包尚未完成连续多次前后台切换复测，发布后仍需现场确认。
+本次播放恢复修复不改变数据库、播放源配置、网络协议或签名链。需要回滚时安装上一正式版本，或在开发环境恢复对应提交后重新构建；收藏、节目单缓存和来源设置不需要迁移。目标 Sony 电视已复现重复打开后的首帧超时，但 `0.6.2` 正式包尚未完成连续多次前后台切换复测，仍需现场确认。
 
 ### 0.6.0 更新签名误报处理
 
@@ -145,7 +145,7 @@ gh workflow run android-tv-release.yml --ref main --repo wangjingfei/iptv-sh
 gh run watch --repo wangjingfei/iptv-sh
 ```
 
-release keystore 是应用的长期身份。丢失后无法给已安装版本做原位升级；泄露后必须视为发布身份失陷。原始 JKS、密码和恢复说明必须保存在独立的加密备份中，不得提交到 Git。`v0.5.0` 于 2026-11-16 首次发布，`v0.6.0` 于 2026-11-19 使用同一签名链发布；后续版本必须先更新 `versionCode` 和 `versionName`，测试通过后再推送与版本名一致的标签：
+release keystore 是应用的长期身份。丢失后无法给已安装版本做原位升级；泄露后必须视为发布身份失陷。原始 JKS、密码和恢复说明必须保存在独立的加密备份中，不得提交到 Git。`v0.5.0`、`v0.6.0`、`v0.6.1` 和 `v0.6.2` 均使用同一长期签名链发布；后续版本必须先更新 `versionCode` 和 `versionName`，测试通过后再推送与版本名一致的标签：
 
 ```sh
 git tag v0.5.1
