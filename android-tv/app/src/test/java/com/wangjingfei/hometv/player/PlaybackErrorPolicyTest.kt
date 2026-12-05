@@ -34,5 +34,15 @@ class PlaybackErrorPolicyTest {
         assertThat(timeout.detail).contains("电视不支持")
         assertThat(timeout.detail).contains("直播流不完整")
         assertThat(timeout.retryDelaysMillis).isEmpty()
+
+        val withSnapshot = PlaybackErrorPolicy.firstFrameTimeout("state=BUFFERING, video=none")
+        assertThat(withSnapshot.detail).contains("[state=BUFFERING, video=none]")
+    }
+
+    @Test
+    fun detectsHlsPlaylistUrls() {
+        assertThat(PlayerManager.isHlsUrl("http://192.168.31.200:8090/cctv1/index.m3u8")).isTrue()
+        assertThat(PlayerManager.isHlsUrl("http://192.168.31.200:8090/cctv1/index.M3U8?v=1")).isTrue()
+        assertThat(PlayerManager.isHlsUrl("http://192.168.31.200:8090/cctv1/stream.mp4")).isFalse()
     }
 }

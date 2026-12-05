@@ -144,6 +144,7 @@ class MainViewModel @Inject constructor(
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var firstFrameChannelId: String? = null
+    private var pendingPlaybackChannel: Channel? = null
     private var retryCount = 0
     @Volatile
     var isSearchFocused: Boolean = false
@@ -357,7 +358,13 @@ class MainViewModel @Inject constructor(
             }
             else -> "全部" to emptyList()
         }
-        startPlayback(channel)
+        val alreadyInPlayer = current.screen == AppScreen.PLAYER
+        if (alreadyInPlayer) {
+            pendingPlaybackChannel = null
+            startPlayback(channel)
+        } else {
+            pendingPlaybackChannel = channel
+        }
         viewModelScope.launch { repository.markWatched(channel.id) }
         _uiState.value = current.copy(
             screen = AppScreen.PLAYER,
@@ -370,6 +377,14 @@ class MainViewModel @Inject constructor(
             playerNotice = null,
         )
         scheduleControlsHide()
+    }
+
+    fun onPlayerViewAttached(channel: Channel) {
+        val pending = pendingPlaybackChannel
+        if (pending != null && pending.id == channel.id && _uiState.value.screen == AppScreen.PLAYER) {
+            pendingPlaybackChannel = null
+            startPlayback(pending)
+        }
     }
 
     fun switchChannel(delta: Int) {
@@ -643,13 +658,15 @@ class MainViewModel @Inject constructor(
     override fun onPlayerError(error: PlaybackException) {
         cancelFirstFrameTimeout()
         controlsJob?.cancel()
+        val snapshot = playerManager.diagnosticSnapshot()
         val httpStatus = generateSequence(error as Throwable) { it.cause }
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
             .firstOrNull()
             ?.responseCode
-        val failure = PlaybackErrorPolicy.classify(error.errorCodeName, httpStatus, error.message)
+        val baseFailure = PlaybackErrorPolicy.classify(error.errorCodeName, httpStatus, error.message)
+        val failure = baseFailure.copy(detail = "${baseFailure.detail} [$snapshot]")
         _uiState.value = _uiState.value.copy(
-            playbackError = failure.detail,
+            playbackError = baseFailure.detail,
             controlsVisible = true,
             lastPlaybackFailure = failure,
             lastPlaybackFailureAt = System.currentTimeMillis(),
@@ -659,7 +676,7 @@ class MainViewModel @Inject constructor(
             retryCount += 1
             retryJob?.cancel()
             retryJob = viewModelScope.launch {
-                _uiState.value = _uiState.value.copy(playbackError = "${failure.detail}；${delayMillis / 1000} 秒后第 $retryCount/${failure.retryDelaysMillis.size} 次重试")
+                _uiState.value = _uiState.value.copy(playbackError = "${baseFailure.detail}；${delayMillis / 1000} 秒后第 $retryCount/${failure.retryDelaysMillis.size} 次重试")
                 delay(delayMillis)
                 armFirstFrameTimeout(_uiState.value.selectedChannel?.id)
                 playerManager.retry()
@@ -692,8 +709,9 @@ class MainViewModel @Inject constructor(
             if (!isCurrentChannel || _uiState.value.screen != AppScreen.PLAYER) return@launch
             firstFrameJob = null
             firstFrameChannelId = null
+            val snapshot = playerManager.diagnosticSnapshot()
             playerManager.stop()
-            val failure = PlaybackErrorPolicy.firstFrameTimeout()
+            val failure = PlaybackErrorPolicy.firstFrameTimeout(snapshot)
             controlsJob?.cancel()
             _uiState.value = _uiState.value.copy(
                 showBuffering = false,
@@ -712,6 +730,7 @@ class MainViewModel @Inject constructor(
     }
 
     private fun cancelPendingPlayback() {
+        pendingPlaybackChannel = null
         switchJob?.cancel()
         switchJob = null
         retryJob?.cancel()

@@ -1,2 +1,4 @@
 -keepattributes SourceFile,LineNumberTable
 -keep class com.wangjingfei.hometv.data.** { *; }
+-keep class androidx.media3.exoplayer.hls.** { *; }
+-keep class androidx.media3.extractor.ts.** { *; }

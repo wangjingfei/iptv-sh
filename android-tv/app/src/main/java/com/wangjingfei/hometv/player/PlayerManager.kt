@@ -6,14 +6,17 @@ import android.content.Context
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import com.wangjingfei.hometv.data.Channel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +28,8 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
         .setConnectTimeoutMs(5_000)
         .setReadTimeoutMs(15_000)
         .setAllowCrossProtocolRedirects(false)
+    private val hlsMediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)
+        .setAllowChunklessPreparation(false)
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
@@ -37,7 +42,7 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
                     .build(),
                 true,
             )
-            repeatMode = Player.REPEAT_MODE_ONE
+            repeatMode = Player.REPEAT_MODE_OFF
             playWhenReady = true
         }
     private val mediaSession = MediaSession.Builder(context, player).build()
@@ -51,7 +56,9 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
                     if (
                         playWhenReady &&
                         reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST &&
-                        player.isCurrentMediaItemLive
+                        player.isCurrentMediaItemLive &&
+                        player.playbackState != Player.STATE_IDLE &&
+                        player.playbackState != Player.STATE_ENDED
                     ) {
                         player.seekToDefaultPosition()
                     }
@@ -61,40 +68,87 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
     }
 
     fun play(channel: Channel) {
-        if (_currentChannel.value?.id == channel.id && player.mediaItemCount > 0) {
-            if (player.playbackState == Player.STATE_IDLE) restartAtLiveEdge() else player.play()
+        val isActiveSameChannel = _currentChannel.value?.id == channel.id &&
+            player.mediaItemCount > 0 &&
+            player.playbackState != Player.STATE_IDLE &&
+            player.playbackState != Player.STATE_ENDED
+        if (isActiveSameChannel) {
+            player.play()
             return
         }
-        _currentChannel.value = channel
-        player.setMediaItem(
-            MediaItem.Builder()
-                .setMediaId(channel.id)
-                .setUri(channel.streamUrl)
-                .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(channel.name).build())
-                .build(),
-        )
-        player.prepare()
-        player.play()
+        loadChannelAtLiveEdge(channel)
     }
 
-    fun retry() = restartAtLiveEdge()
+    fun retry() {
+        val channel = _currentChannel.value
+        if (channel != null) {
+            loadChannelAtLiveEdge(channel)
+        } else {
+            player.seekToDefaultPosition()
+            player.prepare()
+            player.play()
+        }
+    }
 
     fun pause() = player.pause()
 
     fun resumeAtLiveEdge() {
+        val channel = _currentChannel.value
+        if (channel != null && (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED)) {
+            loadChannelAtLiveEdge(channel)
+            return
+        }
         player.seekToDefaultPosition()
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }
 
-    private fun restartAtLiveEdge() {
-        player.seekToDefaultPosition()
+    private fun loadChannelAtLiveEdge(channel: Channel) {
+        _currentChannel.value = channel
+        val mediaItem = MediaItem.Builder()
+            .setMediaId(channel.id)
+            .setUri(channel.streamUrl)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(channel.name).build())
+            .build()
+        player.stop()
+        player.clearMediaItems()
+        if (isHlsUrl(channel.streamUrl)) {
+            player.setMediaSource(hlsMediaSourceFactory.createMediaSource(mediaItem), /* resetPosition = */ true)
+        } else {
+            player.setMediaItem(mediaItem, /* resetPosition = */ true)
+        }
         player.prepare()
         player.play()
     }
 
     fun togglePlayback() {
         if (player.playWhenReady) pause() else resumeAtLiveEdge()
+    }
+
+    fun diagnosticSnapshot(): String {
+        val stateName = when (player.playbackState) {
+            Player.STATE_IDLE -> "IDLE"
+            Player.STATE_BUFFERING -> "BUFFERING"
+            Player.STATE_READY -> "READY"
+            Player.STATE_ENDED -> "ENDED"
+            else -> player.playbackState.toString()
+        }
+        val suppression = when (player.playbackSuppressionReason) {
+            Player.PLAYBACK_SUPPRESSION_REASON_NONE -> "NONE"
+            Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
+            Player.PLAYBACK_SUPPRESSION_REASON_UNSUITABLE_AUDIO_OUTPUT -> "UNSUITABLE_AUDIO"
+            else -> player.playbackSuppressionReason.toString()
+        }
+        val videoFormat = player.videoFormat
+        val audioFormat = player.audioFormat
+        val videoText = videoFormat?.let { "${it.sampleMimeType ?: "?"} ${it.width}x${it.height}" } ?: "none"
+        val audioText = audioFormat?.let { "${it.sampleMimeType ?: "?"} ${it.channelCount}ch" } ?: "none"
+        val size = player.videoSize
+        val liveOffset = player.currentLiveOffset.takeIf { it != C.TIME_UNSET }?.let { "${it}ms" } ?: "n/a"
+        return "state=$stateName, pwr=${player.playWhenReady}, playing=${player.isPlaying}, " +
+            "suppress=$suppression, live=${player.isCurrentMediaItemLive}, " +
+            "pos=${player.currentPosition}ms, buf=${player.bufferedPosition}ms, offset=$liveOffset, " +
+            "video=$videoText, audio=$audioText, size=${size.width}x${size.height}"
     }
 
     data class AudioCycleResult(val language: String?, val trackCount: Int, val changed: Boolean)
@@ -136,5 +190,10 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
     fun release() {
         mediaSession.release()
         player.release()
+    }
+
+    internal companion object {
+        fun isHlsUrl(url: String): Boolean =
+            runCatching { URI(url).path.orEmpty().lowercase().endsWith(".m3u8") }.getOrDefault(false)
     }
 }

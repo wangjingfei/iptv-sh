@@ -684,8 +684,13 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
                 }
             },
             update = {
-                it.player = viewModel.playerManager.player
+                if (it.player !== viewModel.playerManager.player) {
+                    it.player = viewModel.playerManager.player
+                }
                 it.keepScreenOn = state.shouldKeepScreenOn
+            },
+            onRelease = {
+                it.player = null
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -732,6 +737,9 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
         if (state.numericBuffer.isNotEmpty()) {
             ChannelNumberOverlay(state.numericBuffer, Modifier.align(Alignment.TopEnd).padding(48.dp))
         }
+    }
+    LaunchedEffect(channel.id) {
+        viewModel.onPlayerViewAttached(channel)
     }
     LaunchedEffect(state.controlsVisible, state.playbackError != null) {
         when {
