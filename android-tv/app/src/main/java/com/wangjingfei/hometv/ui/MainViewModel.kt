@@ -145,6 +145,13 @@ class MainViewModel @Inject constructor(
     private var updateDownloadJob: Job? = null
     private var firstFrameChannelId: String? = null
     private var retryCount = 0
+    @Volatile
+    var isSearchFocused: Boolean = false
+        private set
+
+    fun setSearchFocused(focused: Boolean) {
+        isSearchFocused = focused
+    }
 
     init {
         playerManager.player.addListener(this)

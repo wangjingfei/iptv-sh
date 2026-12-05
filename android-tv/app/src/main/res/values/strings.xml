@@ -21,6 +21,7 @@
     <string name="search_empty">没有匹配的频道</string>
     <string name="clear">清除</string>
     <string name="search_channel">搜索频道</string>
+    <string name="press_back_again_to_exit">再按一次返回退出家庭电视</string>
     <string name="favorite">收藏</string>
     <string name="default_audio">默认音轨</string>
     <string name="no_epg">暂无节目单</string>

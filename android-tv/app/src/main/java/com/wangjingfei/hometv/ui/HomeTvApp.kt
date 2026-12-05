@@ -3,6 +3,7 @@
 
 package com.wangjingfei.hometv.ui
 
+import android.app.Activity
 import android.view.KeyEvent
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -60,6 +61,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -244,10 +246,42 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
     val programmeFocus = remember { FocusRequester() }
     var previewChannelId by remember { mutableStateOf<String?>(null) }
     var selectedProgramme by remember { mutableStateOf<Programme?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var exitArmedAt by remember { mutableLongStateOf(0L) }
+    var showExitHint by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val channelListState = rememberLazyListState()
     val visibleChannels = state.visibleChannels
     val preferredChannelId = state.homeFocusChannelId ?: state.lastChannelId
     val focusIndex = visibleChannels.indexOfFirst { it.id == preferredChannelId }.takeIf { it >= 0 } ?: 0
+    val activeChannelId = previewChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
+        ?: visibleChannels.getOrNull(focusIndex)?.id
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(showExitHint) {
+        if (showExitHint) {
+            delay(2_000L)
+            showExitHint = false
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.setSearchFocused(false) }
+    }
+    BackHandler(enabled = selectedProgramme == null) {
+        val now = System.currentTimeMillis()
+        if (now - exitArmedAt <= 2_000L) {
+            (context as? Activity)?.finish()
+        } else {
+            exitArmedAt = now
+            showExitHint = true
+        }
+    }
+
     Surface(
         color = Ink,
         modifier = Modifier.fillMaxSize(),
@@ -259,9 +293,19 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                     Spacer(Modifier.width(12.dp))
                     Text(stringResource(R.string.app_name), fontSize = 28.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    SearchField(state.searchQuery, viewModel::setSearch)
+                    val topDownFocus = if (visibleChannels.isNotEmpty()) firstCardFocus else selectedGroupFocus
+                    SearchField(
+                        query = state.searchQuery,
+                        onChange = viewModel::setSearch,
+                        onFocusChanged = viewModel::setSearchFocused,
+                        downFocus = topDownFocus,
+                    )
                     Spacer(Modifier.width(12.dp))
-                    TvIconButton(onClick = { viewModel.sync() }, enabled = !state.isSyncing) {
+                    TvIconButton(
+                        onClick = { viewModel.sync() },
+                        enabled = !state.isSyncing,
+                        modifier = Modifier.focusProperties { down = topDownFocus },
+                    ) {
                         if (state.isSyncing) {
                             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                         } else {
@@ -277,7 +321,7 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                 }
                 Column(Modifier.height(52.dp).padding(top = 4.dp)) {
                     state.message?.let { Text(it, color = TextMuted, fontSize = 18.sp, maxLines = 1) }
-                    if (state.lastEpgSyncAt == 0L || System.currentTimeMillis() - state.lastEpgSyncAt > 12 * 60 * 60_000L) {
+                    if (state.lastEpgSyncAt == 0L || nowMillis - state.lastEpgSyncAt > 12 * 60 * 60_000L) {
                         Text(stringResource(R.string.epg_stale), color = Warm, fontSize = 18.sp, maxLines = 1)
                     } else {
                         Text(
@@ -316,6 +360,11 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                                 fontSize = 20.sp,
                             )
                         }
+                        LaunchedEffect(state.selectedGroup, state.searchQuery) {
+                            if (!viewModel.isSearchFocused) {
+                                runCatching { selectedGroupFocus.requestFocus() }
+                            }
+                        }
                     } else {
                         LazyColumn(
                             state = channelListState,
@@ -323,16 +372,17 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(visibleChannels, key = { it.id }) { channel ->
+                                val isActiveChannel = channel.id == activeChannelId
                                 ChannelRow(
                                     channel = channel,
-                                    now = state.currentProgramme(channel.id),
-                                    next = state.nextProgramme(channel.id),
+                                    now = state.currentProgramme(channel.id, nowMillis),
+                                    next = state.nextProgramme(channel.id, nowMillis),
                                     onPlay = { viewModel.play(channel) },
                                     onFocus = { previewChannelId = channel.id },
-                                    focusTarget = channel == visibleChannels[focusIndex],
+                                    focusTarget = isActiveChannel,
                                     modifier = Modifier.fillMaxWidth()
                                         .then(
-                                            if (channel == visibleChannels[focusIndex]) {
+                                            if (isActiveChannel) {
                                                 Modifier.focusRequester(firstCardFocus).testTag("home-current-channel")
                                             } else {
                                                 Modifier
@@ -345,12 +395,13 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                                 )
                             }
                         }
-                        val preview = state.channels.firstOrNull { it.id == previewChannelId } ?: visibleChannels[focusIndex]
+                        val preview = state.channels.firstOrNull { it.id == activeChannelId } ?: visibleChannels[focusIndex]
                         ProgrammePanel(
                             channel = preview,
                             programmes = state.programmes.filter {
-                                it.channelId == preview.id && (it.stopAt == null || it.stopAt >= System.currentTimeMillis())
+                                it.channelId == preview.id && (it.stopAt == null || it.stopAt >= nowMillis)
                             },
+                            nowMillis = nowMillis,
                             onFavorite = { viewModel.toggleFavorite(preview.id) },
                             onProgrammeClick = { selectedProgramme = it },
                             focusRequester = programmeFocus,
@@ -358,10 +409,13 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                             modifier = Modifier.weight(0.46f),
                         )
                         LaunchedEffect(state.selectedGroup, state.searchQuery, state.channels.size, state.homeFocusRequestVersion) {
+                            previewChannelId = visibleChannels.getOrNull(focusIndex)?.id
                             channelListState.scrollToItem(focusIndex)
                             snapshotFlow { channelListState.layoutInfo.visibleItemsInfo.any { it.index == focusIndex } }
                                 .first { it }
-                            firstCardFocus.requestFocus()
+                            if (!viewModel.isSearchFocused) {
+                                runCatching { firstCardFocus.requestFocus() }
+                            }
                         }
                     }
                 }
@@ -371,6 +425,18 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                     state.numericBuffer,
                     Modifier.align(Alignment.TopCenter).padding(top = 94.dp),
                 )
+            }
+            if (showExitHint) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 36.dp)
+                        .background(Color(0xF2111517), RoundedCornerShape(6.dp))
+                        .border(1.dp, Mint, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 22.dp, vertical = 10.dp)
+                        .testTag("home-exit-hint"),
+                ) {
+                    Text(stringResource(R.string.press_back_again_to_exit), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }
@@ -394,7 +460,12 @@ private fun ChannelNumberOverlay(buffer: String, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
+private fun SearchField(
+    query: String,
+    onChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    downFocus: FocusRequester,
+) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
@@ -403,7 +474,11 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
         placeholder = { Text(stringResource(R.string.search_channel)) },
         textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
         singleLine = true,
-        modifier = Modifier.width(260.dp).height(54.dp),
+        modifier = Modifier.width(260.dp)
+            .height(54.dp)
+            .onFocusChanged { onFocusChanged(it.isFocused) }
+            .focusProperties { down = downFocus }
+            .testTag("home-search"),
     )
 }
 
@@ -460,6 +535,7 @@ private fun ChannelRow(
 private fun ProgrammePanel(
     channel: Channel,
     programmes: List<Programme>,
+    nowMillis: Long,
     onFavorite: () -> Unit,
     onProgrammeClick: (Programme) -> Unit,
     focusRequester: FocusRequester,
@@ -493,7 +569,7 @@ private fun ProgrammePanel(
                 items(programmes, key = { "${it.channelId}-${it.startAt}" }) { programme ->
                     ProgrammeRow(
                         programme = programme,
-                        current = programme.startAt <= System.currentTimeMillis() && (programme.stopAt == null || programme.stopAt > System.currentTimeMillis()),
+                        current = programme.startAt <= nowMillis && (programme.stopAt == null || programme.stopAt > nowMillis),
                         onClick = { onProgrammeClick(programme) },
                         channelFocusRequester = channelFocusRequester,
                     )
