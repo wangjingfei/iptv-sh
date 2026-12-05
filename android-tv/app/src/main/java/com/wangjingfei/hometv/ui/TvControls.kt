@@ -37,10 +37,20 @@ internal fun TvActionButton(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.045f else 1f, label = "按钮焦点")
     val containerColor = when {
-        focused || selected -> Mint
+        focused -> Mint
+        selected -> Mint.copy(alpha = 0.20f)
         else -> PanelRaised
     }
-    val contentColor = if (focused || selected) Ink else TextPrimary
+    val contentColor = when {
+        focused -> Ink
+        selected -> Mint
+        else -> TextPrimary
+    }
+    val border = when {
+        focused -> BorderStroke(2.dp, TextPrimary)
+        selected -> BorderStroke(1.5.dp, Mint.copy(alpha = 0.75f))
+        else -> null
+    }
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -53,7 +63,7 @@ internal fun TvActionButton(
             disabledContainerColor = PanelRaised.copy(alpha = 0.55f),
             disabledContentColor = TextMuted,
         ),
-        border = if (focused) BorderStroke(2.dp, TextPrimary) else null,
+        border = border,
         shape = TvControlShape,
         content = content,
     )
@@ -70,10 +80,20 @@ internal fun TvIconButton(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.08f else 1f, label = "图标按钮焦点")
     val background = when {
-        focused || selected -> Mint
+        focused -> Mint
+        selected -> Mint.copy(alpha = 0.20f)
         else -> Color.Transparent
     }
-    val contentColor = if (focused || selected) Ink else TextPrimary
+    val contentColor = when {
+        focused -> Ink
+        selected -> Mint
+        else -> TextPrimary
+    }
+    val borderModifier = when {
+        focused -> Modifier.border(2.dp, TextPrimary, TvControlShape)
+        selected -> Modifier.border(1.5.dp, Mint.copy(alpha = 0.75f), TvControlShape)
+        else -> Modifier
+    }
     IconButton(
         onClick = onClick,
         enabled = enabled,
@@ -82,7 +102,7 @@ internal fun TvIconButton(
             .onFocusChanged { focused = it.isFocused }
             .scale(scale)
             .background(background, TvControlShape)
-            .then(if (focused) Modifier.border(2.dp, TextPrimary, TvControlShape) else Modifier),
+            .then(borderModifier),
         colors = IconButtonDefaults.iconButtonColors(
             contentColor = contentColor,
             disabledContentColor = TextMuted,

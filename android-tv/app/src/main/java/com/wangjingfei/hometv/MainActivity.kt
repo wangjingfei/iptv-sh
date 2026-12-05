@@ -43,7 +43,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val screen = viewModel.uiState.value.screen
-        if (screen == AppScreen.HOME || screen == AppScreen.PLAYER) {
+        val allowGlobalDigits = screen == AppScreen.PLAYER || (screen == AppScreen.HOME && !viewModel.isSearchFocused)
+        if (allowGlobalDigits) {
             digitFromKeyCode(keyCode)?.let {
                 viewModel.enterDigit(it)
                 return true
