@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -95,19 +96,33 @@ import com.wangjingfei.hometv.data.DiagnosticStatus
 import com.wangjingfei.hometv.data.Programme
 import com.wangjingfei.hometv.update.UpdateState
 import java.util.Date
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 @Composable
 fun HomeTvApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     BackHandler(enabled = state.screen != AppScreen.HOME && state.screen != AppScreen.SETUP, onBack = viewModel::navigateBack)
-    when (state.screen) {
-        AppScreen.SETUP -> SetupScreen(state, viewModel)
-        AppScreen.HOME -> HomeScreen(state, viewModel)
-        AppScreen.PLAYER -> PlayerScreen(state, viewModel)
-        AppScreen.SETTINGS -> SettingsScreen(state, viewModel)
+    Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            val native = event.nativeKeyEvent
+            if (native.action == KeyEvent.ACTION_DOWN && state.numericBuffer.isNotEmpty() && isConfirmKeyCode(native.keyCode)) {
+                viewModel.commitNumericBuffer()
+            } else {
+                false
+            }
+        },
+    ) {
+        when (state.screen) {
+            AppScreen.SETUP -> SetupScreen(state, viewModel)
+            AppScreen.HOME -> HomeScreen(state, viewModel)
+            AppScreen.PLAYER -> PlayerScreen(state, viewModel)
+            AppScreen.SETTINGS -> SettingsScreen(state, viewModel)
+        }
     }
-    AppUpdateDialog(state.updateState, viewModel)
+    if (state.screen != AppScreen.PLAYER) {
+        AppUpdateDialog(state.updateState, viewModel)
+    }
 }
 
 @Composable
@@ -550,6 +565,7 @@ private fun ProgrammeDetailsDialog(programme: Programme, onDismiss: () -> Unit) 
 private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
     val rootFocus = remember { FocusRequester() }
     val controlsFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     val channel = state.selectedChannel ?: return
     Box(
         Modifier.fillMaxSize()
@@ -557,7 +573,14 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
             .focusRequester(rootFocus)
             .focusable()
             .testTag("player-root")
-            .onPreviewKeyEvent { event -> handlePlayerKey(event.nativeKeyEvent, state.controlsVisible, viewModel) },
+            .onPreviewKeyEvent { event ->
+                handlePlayerKey(
+                    event = event.nativeKeyEvent,
+                    controlsVisible = state.controlsVisible,
+                    isPaused = !state.playWhenReady && state.playbackError == null,
+                    viewModel = viewModel,
+                )
+            },
     ) {
         AndroidView(
             factory = { context ->
@@ -585,22 +608,60 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
                 Text(stringResource(R.string.opening_channel), color = TextPrimary, fontSize = 18.sp)
             }
         }
+        if (!state.playWhenReady && state.playbackError == null && !state.controlsVisible) {
+            Row(
+                Modifier.align(Alignment.TopStart)
+                    .padding(44.dp)
+                    .background(Color(0xE6111517), RoundedCornerShape(6.dp))
+                    .border(1.dp, Warm, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .testTag("player-paused-badge"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Default.Pause, null, tint = Warm, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.paused_live_badge), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        state.playerNotice?.let { notice ->
+            Box(
+                Modifier.align(Alignment.TopCenter)
+                    .padding(top = 44.dp)
+                    .background(Color(0xF2111517), RoundedCornerShape(6.dp))
+                    .border(1.dp, Mint, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .testTag("player-notice"),
+            ) {
+                Text(notice, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            }
+        }
         if (state.controlsVisible) {
-            PlayerOverlay(state, viewModel, channel, controlsFocus)
+            PlayerOverlay(state, viewModel, channel, controlsFocus, retryFocus)
         }
         if (state.numericBuffer.isNotEmpty()) {
             ChannelNumberOverlay(state.numericBuffer, Modifier.align(Alignment.TopEnd).padding(48.dp))
         }
     }
-    LaunchedEffect(state.controlsVisible) {
-        if (state.controlsVisible) runCatching { controlsFocus.requestFocus() }
-        else rootFocus.requestFocus()
+    LaunchedEffect(state.controlsVisible, state.playbackError != null) {
+        when {
+            !state.controlsVisible -> rootFocus.requestFocus()
+            state.playbackError != null -> runCatching { retryFocus.requestFocus() }
+            else -> runCatching { controlsFocus.requestFocus() }
+        }
     }
 }
 
-private fun handlePlayerKey(event: KeyEvent, controlsVisible: Boolean, viewModel: MainViewModel): Boolean {
+private fun handlePlayerKey(event: KeyEvent, controlsVisible: Boolean, isPaused: Boolean, viewModel: MainViewModel): Boolean {
     if (event.action != KeyEvent.ACTION_DOWN) return false
-    return when (playerRemoteAction(event.keyCode, controlsVisible)) {
+    if (!controlsVisible && isPaused && isConfirmKeyCode(event.keyCode)) {
+        viewModel.resumePlayback()
+        return true
+    }
+    val action = playerRemoteAction(event.keyCode, controlsVisible)
+    if (controlsVisible && action != PlayerRemoteAction.HIDE_CONTROLS) {
+        viewModel.onControlsInteraction()
+    }
+    return when (action) {
         PlayerRemoteAction.PREVIOUS_CHANNEL -> { viewModel.switchChannel(-1); true }
         PlayerRemoteAction.NEXT_CHANNEL -> { viewModel.switchChannel(1); true }
         PlayerRemoteAction.SHOW_CONTROLS -> { viewModel.showControls(); true }
@@ -613,20 +674,41 @@ private fun handlePlayerKey(event: KeyEvent, controlsVisible: Boolean, viewModel
 }
 
 @Composable
-private fun PlayerOverlay(state: MainUiState, viewModel: MainViewModel, channel: Channel, focusRequester: FocusRequester) {
+private fun PlayerOverlay(
+    state: MainUiState,
+    viewModel: MainViewModel,
+    channel: Channel,
+    focusRequester: FocusRequester,
+    retryFocusRequester: FocusRequester,
+) {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color(0x55000000)).testTag("player-overlay")) {
         Column(
             Modifier.align(Alignment.BottomStart)
                 .fillMaxWidth()
                 .background(Color(0xE6111517))
-                .onFocusChanged { if (it.hasFocus) viewModel.holdControls() else viewModel.resumeControlsTimeout() }
                 .padding(horizontal = 44.dp, vertical = 24.dp),
         ) {
+            if (state.playbackGroup != "全部") {
+                Text(
+                    stringResource(R.string.playback_group_label, state.playbackGroup),
+                    color = Mint,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 8.dp).testTag("player-playback-group"),
+                )
+            }
             val quickChannels = state.quickChannels(channel.id)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(quickChannels, key = { it.id }) { quickChannel ->
                     TvActionButton(
-                        onClick = { viewModel.play(quickChannel) },
+                        onClick = { viewModel.play(quickChannel, preservePlaybackGroup = true) },
                         modifier = if (quickChannel.id == channel.id) {
                             Modifier.focusRequester(focusRequester).testTag("player-current-channel")
                         } else {
@@ -672,15 +754,15 @@ private fun PlayerOverlay(state: MainUiState, viewModel: MainViewModel, channel:
                     Icon(Icons.Default.Subtitles, null); Spacer(Modifier.width(6.dp)); Text(stringResource(if (state.subtitlesEnabled) R.string.subtitles_on else R.string.subtitles_off))
                 }
             }
-            val now = state.currentProgramme(channel.id)
-            val next = state.nextProgramme(channel.id)
+            val now = state.currentProgramme(channel.id, nowMillis)
+            val next = state.nextProgramme(channel.id, nowMillis)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
                     Text(now?.title ?: stringResource(R.string.live_now), color = TextPrimary, fontSize = 19.sp)
                     if (now?.stopAt != null) {
                         Spacer(Modifier.height(7.dp))
-                        val progress = ((System.currentTimeMillis() - now.startAt).toFloat() / (now.stopAt - now.startAt).coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val progress = ((nowMillis - now.startAt).toFloat() / (now.stopAt - now.startAt).coerceAtLeast(1)).coerceIn(0f, 1f)
                         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp), color = Mint)
                     }
                 }
@@ -691,7 +773,10 @@ private fun PlayerOverlay(state: MainUiState, viewModel: MainViewModel, channel:
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Warning, null, tint = ErrorRed)
                     Spacer(Modifier.width(8.dp)); Text(it, color = ErrorRed, modifier = Modifier.weight(1f))
-                    TvActionButton(onClick = viewModel::retry) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.retry)) }
+                    TvActionButton(
+                        onClick = viewModel::retry,
+                        modifier = Modifier.focusRequester(retryFocusRequester).testTag("player-retry"),
+                    ) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.retry)) }
                     Spacer(Modifier.width(8.dp))
                     TvActionButton(
                         onClick = viewModel::openDiagnostics,

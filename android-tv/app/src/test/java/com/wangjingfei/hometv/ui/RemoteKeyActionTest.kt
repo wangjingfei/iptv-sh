@@ -38,4 +38,18 @@ class RemoteKeyActionTest {
         assertThat(playerRemoteAction(KeyEvent.KEYCODE_MENU, controlsVisible = true))
             .isEqualTo(PlayerRemoteAction.HIDE_CONTROLS)
     }
+
+    @Test
+    fun hardwareChannelButtonsFollowTvConventionAndConfirmKeysMatch() {
+        listOf(false, true).forEach { controlsVisible ->
+            assertThat(playerRemoteAction(KeyEvent.KEYCODE_CHANNEL_UP, controlsVisible))
+                .isEqualTo(PlayerRemoteAction.NEXT_CHANNEL)
+            assertThat(playerRemoteAction(KeyEvent.KEYCODE_CHANNEL_DOWN, controlsVisible))
+                .isEqualTo(PlayerRemoteAction.PREVIOUS_CHANNEL)
+        }
+        assertThat(isConfirmKeyCode(KeyEvent.KEYCODE_DPAD_CENTER)).isTrue()
+        assertThat(isConfirmKeyCode(KeyEvent.KEYCODE_ENTER)).isTrue()
+        assertThat(isConfirmKeyCode(KeyEvent.KEYCODE_NUMPAD_ENTER)).isTrue()
+        assertThat(isConfirmKeyCode(KeyEvent.KEYCODE_BACK)).isFalse()
+    }
 }

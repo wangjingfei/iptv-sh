@@ -48,8 +48,9 @@ class MainUiStateTest {
 
     @Test
     fun keepsPlaybackFailureControlsVisible() {
-        assertThat(MainUiState(playbackError = null).shouldAutoHideControls).isTrue()
+        assertThat(MainUiState(playbackError = null, playWhenReady = true).shouldAutoHideControls).isTrue()
         assertThat(MainUiState(playbackError = "解码失败").shouldAutoHideControls).isFalse()
+        assertThat(MainUiState(playbackError = null, playWhenReady = false).shouldAutoHideControls).isFalse()
     }
 
     @Test
@@ -70,5 +71,19 @@ class MainUiStateTest {
             .inOrder()
         assertThat(MainUiState(channels = channels.take(1)).quickChannels("id-1")).containsExactly(channels.first())
         assertThat(MainUiState().quickChannels("missing")).isEmpty()
+    }
+
+    @Test
+    fun playbackChannelsRespectActiveGroupWhenMultipleChannelsExist() {
+        val state = MainUiState(
+            channels = channels,
+            playbackGroup = "收藏",
+            playbackChannelIds = listOf("a", "c"),
+        )
+        assertThat(state.playbackChannels().map { it.id }).containsExactly("a", "c").inOrder()
+        assertThat(state.quickChannels("a").map { it.id }).containsExactly("a", "c")
+
+        val singleInGroup = state.copy(playbackChannelIds = listOf("a"))
+        assertThat(singleInGroup.playbackChannels().map { it.id }).containsExactly("a", "b", "c").inOrder()
     }
 }
