@@ -72,7 +72,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -80,7 +79,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +92,7 @@ import androidx.media3.ui.PlayerView
 import com.wangjingfei.hometv.BuildConfig
 import com.wangjingfei.hometv.R
 import com.wangjingfei.hometv.data.Channel
+import com.wangjingfei.hometv.data.DiagnosticItem
 import com.wangjingfei.hometv.data.DiagnosticStatus
 import com.wangjingfei.hometv.data.Programme
 import com.wangjingfei.hometv.update.UpdateState
@@ -133,11 +132,18 @@ private fun SetupScreen(state: MainUiState, viewModel: MainViewModel) {
     var epg by remember(state.config.epgUrl) { mutableStateOf(state.config.epgUrl) }
     val playlistFocus = remember { FocusRequester() }
     val epgFocus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
+    val testFocus = remember { FocusRequester() }
+    val applyFocus = remember { FocusRequester() }
+    val canApply = state.testedSource?.matches(playlist, epg) == true
     LaunchedEffect(state.sourceDraftVersion) {
         state.sourceDraft?.let {
             playlist = it.playlistUrl
             epg = it.epgUrl
+        }
+    }
+    LaunchedEffect(canApply, state.remoteSetup == null) {
+        if (canApply && state.remoteSetup == null) {
+            runCatching { applyFocus.requestFocus() }
         }
     }
     Surface(color = Ink, modifier = Modifier.fillMaxSize()) {
@@ -180,12 +186,15 @@ private fun SetupScreen(state: MainUiState, viewModel: MainViewModel) {
                             if (event.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
                             when (event.nativeKeyEvent.keyCode) {
                                 KeyEvent.KEYCODE_DPAD_UP -> { playlistFocus.requestFocus(); true }
-                                KeyEvent.KEYCODE_DPAD_DOWN -> focusManager.moveFocus(FocusDirection.Down)
+                                KeyEvent.KEYCODE_DPAD_DOWN -> { testFocus.requestFocus(); true }
                                 else -> false
                             }
                         }
                         .focusRequester(epgFocus)
-                        .focusProperties { up = playlistFocus }
+                        .focusProperties {
+                            up = playlistFocus
+                            down = testFocus
+                        }
                         .testTag("setup-epg"),
                 )
                 state.message?.let {
@@ -200,6 +209,7 @@ private fun SetupScreen(state: MainUiState, viewModel: MainViewModel) {
                     onClick = { viewModel.testSources(playlist, epg) },
                     enabled = !state.isTestingSources && !state.isSyncing,
                     modifier = Modifier.height(52.dp)
+                        .focusRequester(testFocus)
                         .focusProperties { up = epgFocus }
                         .testTag("setup-test"),
                 ) {
@@ -216,8 +226,12 @@ private fun SetupScreen(state: MainUiState, viewModel: MainViewModel) {
                     Spacer(Modifier.width(10.dp))
                     Text(stringResource(R.string.phone_setup))
                 }
-                if (state.testedSource?.matches(playlist, epg) == true) {
-                    TvActionButton(onClick = viewModel::applyTestedSource, enabled = !state.isSyncing, modifier = Modifier.height(52.dp)) {
+                if (canApply) {
+                    TvActionButton(
+                        onClick = viewModel::applyTestedSource,
+                        enabled = !state.isSyncing,
+                        modifier = Modifier.height(52.dp).focusRequester(applyFocus).testTag("setup-apply"),
+                    ) {
                         if (state.isSyncing) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Icon(Icons.Default.LiveTv, null)
                         Spacer(Modifier.width(10.dp))
                         Text(stringResource(R.string.save_and_enter))
@@ -230,12 +244,12 @@ private fun SetupScreen(state: MainUiState, viewModel: MainViewModel) {
     state.remoteSetup?.let { session ->
         RemoteSetupDialog(
             session = session,
-            canApply = state.testedSource?.matches(playlist, epg) == true,
+            canApply = canApply,
             onApply = viewModel::applyTestedSource,
             onDismiss = viewModel::stopRemoteSetup,
         )
     }
-    LaunchedEffect(Unit) { playlistFocus.requestFocus() }
+    LaunchedEffect(Unit) { testFocus.requestFocus() }
 }
 
 @Composable
@@ -875,11 +889,18 @@ private fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
     val testFocus = remember { FocusRequester() }
     val diagnosticsFocus = remember { FocusRequester() }
     val phoneFocus = remember { FocusRequester() }
+    val applyFocus = remember { FocusRequester() }
     val updateFocus = remember { FocusRequester() }
+    val canApply = state.testedSource?.matches(playlist, epg) == true
     LaunchedEffect(state.sourceDraftVersion) {
         state.sourceDraft?.let {
             playlist = it.playlistUrl
             epg = it.epgUrl
+        }
+    }
+    LaunchedEffect(canApply, state.remoteSetup == null) {
+        if (canApply && state.remoteSetup == null) {
+            runCatching { applyFocus.requestFocus() }
         }
     }
     Surface(color = Ink, modifier = Modifier.fillMaxSize().testTag("settings-root")) {
@@ -982,13 +1003,25 @@ private fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
                         Icon(Icons.Default.QrCode2, null); Spacer(Modifier.width(7.dp)); Text(stringResource(R.string.phone_setup))
                     }
                 }
-                if (state.testedSource?.matches(playlist, epg) == true) {
+                if (canApply) {
                     Spacer(Modifier.height(10.dp))
-                    TvActionButton(onClick = viewModel::applyTestedSource, enabled = !state.isSyncing) {
+                    TvActionButton(
+                        onClick = viewModel::applyTestedSource,
+                        enabled = !state.isSyncing,
+                        modifier = Modifier.focusRequester(applyFocus).testTag("settings-apply"),
+                    ) {
                         Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(7.dp)); Text(stringResource(R.string.apply_tested_source))
                     }
                 }
-                state.message?.let { Text(it, color = TextMuted, modifier = Modifier.padding(top = 14.dp)) }
+                state.message?.let { message ->
+                    val messageColor = when {
+                        state.testedSource != null && state.testedSource.warning != null -> Warm
+                        state.testedSource != null -> Mint
+                        message.contains("失败") || message.contains("错误") || message.contains("无法") || message.contains("过期") -> ErrorRed
+                        else -> TextMuted
+                    }
+                    Text(message, color = messageColor, modifier = Modifier.padding(top = 14.dp))
+                }
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.playback_preferences), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
@@ -1037,27 +1070,20 @@ private fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
             Column(Modifier.weight(0.85f).fillMaxHeight()) {
                 Text(stringResource(R.string.connection_diagnostics), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-                LazyColumn(Modifier.weight(1f)) {
+                LazyColumn(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     if (state.diagnostics.isEmpty()) {
                         item {
                             Text(stringResource(R.string.diagnostics_hint), color = TextMuted, fontSize = 18.sp)
                         }
                     }
                     items(state.diagnostics) { item ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
-                            val color = when (item.status) {
-                                DiagnosticStatus.OK -> Mint
-                                DiagnosticStatus.WARNING -> Warm
-                                DiagnosticStatus.ERROR -> ErrorRed
-                                DiagnosticStatus.CHECKING -> TextMuted
-                            }
-                            Icon(if (item.status == DiagnosticStatus.OK) Icons.Default.CheckCircle else Icons.Default.Warning, null, tint = color)
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                                Text(item.detail, color = TextMuted, fontSize = 18.sp)
-                            }
-                        }
+                        DiagnosticRow(
+                            item = item,
+                            leftFocusRequester = phoneFocus,
+                        )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1074,7 +1100,7 @@ private fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
     state.remoteSetup?.let { session ->
         RemoteSetupDialog(
             session = session,
-            canApply = state.testedSource?.matches(playlist, epg) == true,
+            canApply = canApply,
             onApply = viewModel::applyTestedSource,
             onDismiss = viewModel::stopRemoteSetup,
         )
@@ -1094,6 +1120,37 @@ private fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
         }) { confirmAction = null }
     }
     LaunchedEffect(Unit) { backFocus.requestFocus() }
+}
+
+@Composable
+private fun DiagnosticRow(
+    item: DiagnosticItem,
+    leftFocusRequester: FocusRequester,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val color = when (item.status) {
+        DiagnosticStatus.OK -> Mint
+        DiagnosticStatus.WARNING -> Warm
+        DiagnosticStatus.ERROR -> ErrorRed
+        DiagnosticStatus.CHECKING -> TextMuted
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (focused) PanelRaised else Color.Transparent, RoundedCornerShape(6.dp))
+            .then(if (focused) Modifier.border(2.dp, Mint, RoundedCornerShape(6.dp)) else Modifier)
+            .focusProperties { left = leftFocusRequester }
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(if (item.status == DiagnosticStatus.OK) Icons.Default.CheckCircle else Icons.Default.Warning, null, tint = color)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text(item.detail, color = if (focused) TextPrimary else TextMuted, fontSize = 18.sp)
+        }
+    }
 }
 
 @Composable
@@ -1180,33 +1237,45 @@ private fun AppUpdateDialog(updateState: UpdateState, viewModel: MainViewModel) 
                 dismissButton = { TvActionButton(onClick = viewModel::dismissUpdatePrompt) { Text(stringResource(R.string.later)) } },
             )
         }
-        is UpdateState.Downloading -> AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.downloading_title, updateState.manifest.versionName)) },
-            text = {
-                Column {
-                    LinearProgressIndicator(progress = { updateState.progress }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(10.dp))
-                    Text(stringResource(R.string.downloading_update, (updateState.progress * 100).toInt()), color = TextMuted)
-                }
-            },
-            confirmButton = {},
-        )
-        is UpdateState.Verifying -> AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.verifying_update)) },
-            text = { Text(stringResource(R.string.verifying_update_detail)) },
-            confirmButton = {},
-        )
+        is UpdateState.Downloading -> if (updateState.showPrompt) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissUpdatePrompt,
+                title = { Text(stringResource(R.string.downloading_title, updateState.manifest.versionName)) },
+                text = {
+                    Column {
+                        LinearProgressIndicator(progress = { updateState.progress }, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(10.dp))
+                        Text(stringResource(R.string.downloading_update, (updateState.progress * 100).toInt()), color = TextMuted)
+                    }
+                },
+                confirmButton = {
+                    TvActionButton(onClick = viewModel::dismissUpdatePrompt) {
+                        Text(stringResource(R.string.continue_in_background))
+                    }
+                },
+            )
+        }
+        is UpdateState.Verifying -> if (updateState.showPrompt) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissUpdatePrompt,
+                title = { Text(stringResource(R.string.verifying_update)) },
+                text = { Text(stringResource(R.string.verifying_update_detail)) },
+                confirmButton = {
+                    TvActionButton(onClick = viewModel::dismissUpdatePrompt) {
+                        Text(stringResource(R.string.continue_in_background))
+                    }
+                },
+            )
+        }
         is UpdateState.Ready -> if (updateState.showPrompt) AlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = viewModel::dismissUpdatePrompt,
             title = { Text(stringResource(R.string.update_ready_title)) },
             text = { Text(stringResource(R.string.update_ready_detail, updateState.manifest.versionName)) },
             confirmButton = { TvActionButton(onClick = viewModel::requestUpdateInstall) { Text(stringResource(R.string.install_update)) } },
             dismissButton = { TvActionButton(onClick = viewModel::dismissUpdatePrompt) { Text(stringResource(R.string.later)) } },
         )
         is UpdateState.PermissionRequired -> if (updateState.showPrompt) AlertDialog(
-            onDismissRequest = {},
+            onDismissRequest = viewModel::dismissUpdatePrompt,
             title = { Text(stringResource(R.string.install_permission_title)) },
             text = { Text(stringResource(R.string.install_permission_detail)) },
             confirmButton = { TvActionButton(onClick = viewModel::requestUpdateInstall) { Text(stringResource(R.string.open_system_settings)) } },
@@ -1231,12 +1300,18 @@ private fun AppUpdateDialog(updateState: UpdateState, viewModel: MainViewModel) 
 
 @Composable
 private fun ConfirmDialog(title: String, detail: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val cancelFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(detail) },
         confirmButton = { TvActionButton(onClick = onConfirm) { Text(stringResource(R.string.confirm)) } },
-        dismissButton = { TvActionButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = {
+            TvActionButton(onClick = onDismiss, modifier = Modifier.focusRequester(cancelFocus)) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
     )
 }
 

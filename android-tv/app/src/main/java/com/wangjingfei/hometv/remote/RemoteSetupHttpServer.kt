@@ -59,7 +59,7 @@ internal class RemoteSetupHttpServer(
             return html(Response.Status.UNSUPPORTED_MEDIA_TYPE, messagePage("提交失败", "请求格式不受支持。"))
         }
         val submission = synchronized(this) {
-            if (phase == RemoteSetupPhase.TESTING || phase == RemoteSetupPhase.SUCCESS) {
+            if (phase == RemoteSetupPhase.TESTING) {
                 return html(Response.Status.OK, statusPage())
             }
             runCatching { session.parseBody(HashMap()) }
@@ -113,7 +113,13 @@ internal class RemoteSetupHttpServer(
         } else {
             ""
         }
-        val action = if (phase == RemoteSetupPhase.ERROR) {
+        val subtitle = when (phase) {
+            RemoteSetupPhase.TESTING -> "正在电视端检查频道列表、节目单与样例 HLS，请稍候。"
+            RemoteSetupPhase.SUCCESS -> "测试通过，请在电视上确认应用；如需更换地址可返回修改。"
+            RemoteSetupPhase.ERROR -> "请检查地址与局域网服务后返回修改重试。"
+            RemoteSetupPhase.WAITING -> "等待手机提交来源地址。"
+        }
+        val action = if (phase == RemoteSetupPhase.ERROR || phase == RemoteSetupPhase.SUCCESS) {
             "<p><a href=\"/?key=${htmlEscape(sessionKey)}\">返回修改</a></p>"
         } else {
             ""
@@ -121,7 +127,7 @@ internal class RemoteSetupHttpServer(
         return page(
             title = "电视测试状态",
             head = refresh,
-            body = "<h1>${htmlEscape(resultMessage)}</h1><p class=\"muted\">测试通过后，请在电视上确认应用。</p>$action",
+            body = "<h1>${htmlEscape(resultMessage)}</h1><p class=\"muted\">${htmlEscape(subtitle)}</p>$action",
         )
     }
 

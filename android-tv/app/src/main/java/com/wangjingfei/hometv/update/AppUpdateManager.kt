@@ -108,7 +108,8 @@ class AppUpdateManager @Inject constructor(
                             output.write(buffer, 0, count)
                             val progress = (downloaded.toFloat() / available.apkSize).coerceIn(0f, 1f)
                             if (progress - lastProgress >= PROGRESS_STEP || progress == 1f) {
-                                _state.value = UpdateState.Downloading(available, progress)
+                                val keepPrompt = (_state.value as? UpdateState.Downloading)?.showPrompt ?: true
+                                _state.value = UpdateState.Downloading(available, progress, showPrompt = keepPrompt)
                                 lastProgress = progress
                             }
                         }
@@ -117,7 +118,8 @@ class AppUpdateManager @Inject constructor(
                 }
             }
             if (partial.length() != available.apkSize) error("更新包未完整下载")
-            _state.value = UpdateState.Verifying(available)
+            val keepPrompt = (_state.value as? UpdateState.Downloading)?.showPrompt ?: true
+            _state.value = UpdateState.Verifying(available, showPrompt = keepPrompt)
             verifyApk(partial, available)
             check(partial.renameTo(completed)) { "无法保存已验证的更新包" }
             deleteOtherDownloads(completed)
@@ -132,6 +134,8 @@ class AppUpdateManager @Inject constructor(
     fun dismissPrompt() {
         _state.value = when (val current = _state.value) {
             is UpdateState.Available -> current.copy(showPrompt = false)
+            is UpdateState.Downloading -> current.copy(showPrompt = false)
+            is UpdateState.Verifying -> current.copy(showPrompt = false)
             is UpdateState.Ready -> current.copy(showPrompt = false)
             is UpdateState.PermissionRequired -> current.copy(showPrompt = false)
             is UpdateState.Error -> current.copy(showPrompt = false)
