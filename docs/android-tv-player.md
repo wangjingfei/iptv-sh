@@ -1,6 +1,6 @@
 # Android TV 应用详细设计
 
-> 状态：当前代码版本为 `0.7.1` 候选版（`versionCode=10`，待推送 `v0.7.1` 标签正式发布）。在 `0.7.0` 交互优化基础上，本版本合入 PR #34：改用显式 `HlsMediaSource.Factory` 并在重新打开/恢复/重试时彻底重置重建、对齐 `PlayerView` 挂载与释放生命周期、补充 Media3 HLS/TS R8 规则，并在首帧超时和播放错误时记录实时诊断快照。实体电视黑屏修复效果与连续多轮恢复仍待现场复测，明细见[《Android TV 开发验证记录》](android-tv-test-report.md)。
+> 状态：当前代码版本为 `0.7.1`（`versionCode=10`，已于 2026-12-05 正式发布）。在 `0.7.0` 交互优化基础上，本版本合入 PR #34：改用显式 `HlsMediaSource.Factory` 并在重新打开/恢复/重试时彻底重置重建、对齐 `PlayerView` 挂载与释放生命周期、补充 Media3 HLS/TS R8 规则，并在首帧超时和播放错误时记录实时诊断快照。实体电视黑屏修复效果与连续多轮恢复仍待现场复测，明细见[《Android TV 开发验证记录》](android-tv-test-report.md)。
 
 ## 1. 产品定义
 
@@ -24,7 +24,7 @@ v1 必须做到：
 - HLS 全屏直播、上下换台、音轨和字幕选择。
 - 自动重试、诊断页、离线元数据缓存和 EPG 过期提示。
 - 适配五向遥控器、媒体键和常见数字键。
-- 生成可侧载安装的正式签名 APK；长期 release keystore、加密备份、GitHub Secrets、云端签名 dry-run，以及 `0.5.0` 至 `0.7.0` 的正式签名 APK 和 GitHub Release 均已完成。应用商店发布不属于 v1 必交范围。
+- 生成可侧载安装的正式签名 APK；长期 release keystore、加密备份、GitHub Secrets、云端签名 dry-run，以及 `0.5.0` 至 `0.7.1` 的正式签名 APK 和 GitHub Release 均已完成。应用商店发布不属于 v1 必交范围。
 - 正式版从 GitHub Release 检查更新，下载并验证后调用 Android 系统安装界面；开发版不参与正式更新。
 
 ### 1.3 明确不做

@@ -1,6 +1,6 @@
 # Android TV 客户端
 
-`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。`0.7.0` 已于 2026-12-05 发布，在 `0.6.2` 直播 live-edge 恢复修复基础上，全面优化播放器控制条自动隐藏与分组换台、遥控器 `CH+`/`CH-` 与数字确认直达、首页三栏焦点保持与视觉区分、引导/设置诊断、弹窗默认焦点及手机扫码配源页体验。正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.0)。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
+`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。`0.7.1` 已于 2026-12-05 发布，在 `0.7.0` 遥控器与界面交互优化基础上，彻底重建 HLS 媒体源与播放位置、对齐 `PlayerView` 挂载与释放生命周期、补充 Media3 HLS/TS R8 规则，并在 30 秒首帧超时和播放错误时输出播放器实时诊断快照。正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.1)。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
 
 ## 已实现
 
@@ -71,7 +71,7 @@ make android-device-check
 
 关键遥控器用例还覆盖首页三栏焦点路径：数字键跳台、频道栏进入节目栏并返回、播放器两级返回，以及设置页双向焦点导航。软件模拟器没有 KVM 时可能需要提高测试等待时间；这不改变生产界面的数字输入时限或浮层自动隐藏时间。
 
-当前代码已推进至 `0.7.1` 候选版（`versionCode=10`，含 PR #34 的 HLS 媒体源重建、`PlayerView` 生命周期对齐、R8 规则与首帧超时诊断快照，待 `v0.7.1` 标签触发正式发布）。本次修复不改变数据库版本、播放源配置、网络协议或长期签名链。正式发布后可直接从 `0.5.0` 至 `0.7.0` 原位覆盖升级；需要回滚时安装 `0.7.0` 或 `0.6.2` 正式包，收藏、节目单缓存和来源设置无需迁移。目标 Sony 电视的首次打开黑屏复测、连续多次前后台切换复测以及实体遥控器手感仍需现场确认。
+`0.7.1` 播放重置与诊断增强不改变数据库版本、播放源配置、网络协议或长期签名链。可直接从 `0.5.0` 至 `0.7.0` 原位覆盖升级；需要回滚时安装 `0.7.0` 或 `0.6.2` 正式包，收藏、节目单缓存和来源设置无需迁移。目标 Sony 电视的首次打开黑屏复测、连续多次前后台切换复测以及实体遥控器手感仍需现场确认。
 
 ### 0.6.0 更新签名误报处理
 
@@ -146,7 +146,7 @@ gh workflow run android-tv-release.yml --ref main --repo wangjingfei/iptv-sh
 gh run watch --repo wangjingfei/iptv-sh
 ```
 
-release keystore 是应用的长期身份。丢失后无法给已安装版本做原位升级；泄露后必须视为发布身份失陷。原始 JKS、密码和恢复说明必须保存在独立的加密备份中，不得提交到 Git。`v0.5.0`、`v0.6.0`、`v0.6.1`、`v0.6.2` 和 `v0.7.0` 均使用同一长期签名链发布；后续版本必须先更新 `versionCode` 和 `versionName`，测试通过后再推送与版本名一致的标签：
+release keystore 是应用的长期身份。丢失后无法给已安装版本做原位升级；泄露后必须视为发布身份失陷。原始 JKS、密码和恢复说明必须保存在独立的加密备份中，不得提交到 Git。`v0.5.0`、`v0.6.0`、`v0.6.1`、`v0.6.2`、`v0.7.0` 和 `v0.7.1` 均使用同一长期签名链发布；后续版本必须先更新 `versionCode` 和 `versionName`，测试通过后再推送与版本名一致的标签：
 
 ```sh
 git tag v0.5.1
