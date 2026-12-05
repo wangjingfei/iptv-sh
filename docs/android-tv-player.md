@@ -251,15 +251,16 @@ Preparing / Buffering / Playing
 
 ### 7.2 Media3 配置基线
 
-- 使用 Media3 ExoPlayer 和 HLS 模块，播放当前后端生成的 MPEG-TS HLS。
+- 使用 Media3 ExoPlayer 和显式 `HlsMediaSource.Factory`（`allowChunklessPreparation = false`、`repeatMode = REPEAT_MODE_OFF`），播放当前后端生成的 MPEG-TS HLS，并在 R8 规则中保留 `androidx.media3.exoplayer.hls.**` 与 `androidx.media3.extractor.ts.**`。
 - 使用单播放器实例；v1 不启用双播放器预加载，避免同时占用两个 HLS 会话。
-- 频道切换复用播放器，通过 `setMediaItem`、`prepare`、`playWhenReady` 切换。
+- 每次从空闲/结束状态重新打开频道、切台或手动重试时，先执行 `stop()` 与 `clearMediaItems()`，再以 `resetPosition = true` 重建新的 `HlsMediaSource` 并 `prepare()`，彻底消除旧播放位置或旧 PlaylistTracker 状态残留（特别是 NAS 空闲重启 FFmpeg 后分片序号重置的场景）。
+- `PlayerView` 在退出播放页时通过 `onRelease` 解绑 `player = null`；从首页进入播放页时等待 `PlayerView` 挂载绑定后再触发 `prepare()`，避免硬件解码器在无 Surface 或旧 Surface 销毁期间初始化导致黑屏。
 - `DefaultHttpDataSource` 设置连接超时 5 秒、读取超时 15 秒，并禁止跨协议重定向。
-- 直播恢复默认回到 live edge，不承诺回到暂停位置。`Player.stop()` 会保留当前媒体项和播放位置，因此 Activity 回到前台、首帧超时后的手动重试以及暂停恢复必须先调用 `seekToDefaultPosition()`，再按需 `prepare()`；否则第二次打开同一频道可能继续请求已移出 HLS 滑动窗口的旧位置。
+- 直播暂停后恢复时回到 live edge，不承诺回到暂停位置。
 - 创建 `MediaSession` 接收系统媒体键；应用进入后台、电视关屏或输入源切换时取消待执行的换台、重试和首帧计时并停止媒体请求，避免无人观看时继续消耗 NAS 资源；Activity 最终销毁时再释放播放器实例。
 - 使用媒体用途、电影内容类型的 `AudioAttributes`，由 Media3 请求并处理音频焦点；焦点丢失时按系统策略暂停或抑制播放。2026-12-04 曾用关闭自动音频焦点的测试包得到一次成功播放，但随后该包与正式版均再次失败，故该次结果视为假阳性，不作为兼容策略或根因证据。
 - 屏幕保持唤醒直接跟随 Media3 的 `isPlaying`，仅在播放器已就绪、用户要求播放且没有被音频焦点等原因抑制时生效。
-- 开始播放或手动重试后等待首帧；30 秒仍未收到 `onRenderedFirstFrame` 时停止当前流，避免客户端和 NAS 无限维持无画面的会话。
+- 开始播放或手动重试后等待首帧；30 秒仍未收到 `onRenderedFirstFrame` 时，在停止播放器前采集实时诊断快照（`state`、`playWhenReady`、`isPlaying`、`suppression`、`live`、`pos`/`buf`/`liveOffset`、音视频轨编码与 `videoSize`），一并写入错误提示与诊断页“最近播放错误”，避免客户端和 NAS 无限维持无画面的会话并便于实体电视直接定位根因。
 
 ### 7.3 重试策略
 
