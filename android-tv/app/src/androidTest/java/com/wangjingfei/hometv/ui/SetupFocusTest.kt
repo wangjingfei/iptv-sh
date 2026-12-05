@@ -35,6 +35,18 @@ class SetupFocusTest {
         composeRule.onNodeWithText("家庭电视").assertIsDisplayed()
         composeRule.onNodeWithText("默认地址已填写，先选择“测试连接”，确认来源后保存并进入直播。").assertIsDisplayed()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup-test").assertIsFocused()
+
+        composeRule.onNodeWithTag("setup-test").performKeyInput {
+            keyDown(Key.DirectionUp)
+            keyUp(Key.DirectionUp)
+        }
+        composeRule.onNodeWithTag("setup-epg").assertIsFocused()
+
+        composeRule.onNodeWithTag("setup-epg").performKeyInput {
+            keyDown(Key.DirectionUp)
+            keyUp(Key.DirectionUp)
+        }
         composeRule.onNodeWithTag("setup-playlist").assertIsFocused()
 
         composeRule.onNodeWithTag("setup-playlist").performKeyInput {
@@ -52,13 +64,8 @@ class SetupFocusTest {
 
     @Test
     fun setupScreenCanOpenPhoneQrSession() {
-        composeRule.onNodeWithTag("setup-playlist").performKeyInput {
-            pressKey(Key.DirectionDown)
-        }
-        composeRule.onNodeWithTag("setup-epg").performKeyInput {
-            pressKey(Key.DirectionDown)
-        }
-        composeRule.onNodeWithTag("setup-test").performKeyInput {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("setup-test").assertIsFocused().performKeyInput {
             pressKey(Key.DirectionDown)
         }
         composeRule.onNodeWithTag("setup-phone").assertIsFocused().performKeyInput {

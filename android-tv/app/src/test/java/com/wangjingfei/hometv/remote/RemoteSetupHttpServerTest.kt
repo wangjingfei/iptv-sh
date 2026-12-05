@@ -70,7 +70,29 @@ class RemoteSetupHttpServerTest {
 
         server.updateResult(RemoteSetupPhase.SUCCESS, "测试通过：112 个频道")
         client.newCall(Request.Builder().url("$baseUrl/status?key=$SESSION_KEY").build()).execute().use { response ->
-            assertThat(response.body?.string()).contains("测试通过：112 个频道")
+            val body = response.body?.string().orEmpty()
+            assertThat(body).contains("测试通过：112 个频道")
+            assertThat(body).contains("返回修改")
+        }
+
+        val updatedForm = FormBody.Builder()
+            .add("playlist", "http://192.168.31.200:8091/second.m3u")
+            .add("epg", "")
+            .build()
+        client.newCall(
+            Request.Builder().url("$baseUrl/submit?key=$SESSION_KEY").post(updatedForm).build(),
+        ).execute().use { response ->
+            assertThat(response.code).isEqualTo(200)
+            assertThat(response.body?.string()).contains("电视正在测试来源")
+        }
+        assertThat(submissions).hasSize(2)
+
+        server.updateResult(RemoteSetupPhase.ERROR, "来源测试失败")
+        client.newCall(Request.Builder().url("$baseUrl/status?key=$SESSION_KEY").build()).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            assertThat(body).contains("来源测试失败")
+            assertThat(body).contains("请检查地址与局域网服务后返回修改重试")
+            assertThat(body).doesNotContain("测试通过，请在电视上确认应用")
         }
     }
 

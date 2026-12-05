@@ -78,6 +78,7 @@
     <string name="update_available_detail">更新在后台检查完成，不会中断当前直播。下载并验证后，Android 系统会再次要求确认安装。</string>
     <string name="download_and_install">下载并安装</string>
     <string name="later">稍后</string>
+    <string name="continue_in_background">后台继续</string>
     <string name="downloading_title">正在下载 %1$s</string>
     <string name="update_ready_title">更新已验证</string>
     <string name="update_ready_detail">版本 %1$s 已通过完整性与签名校验。下一步由 Android 系统确认安装。</string>

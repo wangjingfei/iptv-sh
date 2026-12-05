@@ -7,8 +7,8 @@ sealed interface UpdateState {
     data class Checking(val manual: Boolean) : UpdateState
     data class UpToDate(val checkedAt: Long) : UpdateState
     data class Available(val manifest: UpdateManifest, val showPrompt: Boolean = true) : UpdateState
-    data class Downloading(val manifest: UpdateManifest, val progress: Float) : UpdateState
-    data class Verifying(val manifest: UpdateManifest) : UpdateState
+    data class Downloading(val manifest: UpdateManifest, val progress: Float, val showPrompt: Boolean = true) : UpdateState
+    data class Verifying(val manifest: UpdateManifest, val showPrompt: Boolean = true) : UpdateState
     data class Ready(val manifest: UpdateManifest, val apk: File, val showPrompt: Boolean = true) : UpdateState
     data class PermissionRequired(val manifest: UpdateManifest, val apk: File, val showPrompt: Boolean = true) : UpdateState
     data class Error(

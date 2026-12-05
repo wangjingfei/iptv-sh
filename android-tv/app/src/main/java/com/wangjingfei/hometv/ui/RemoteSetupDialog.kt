@@ -14,9 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
@@ -39,6 +42,10 @@ internal fun RemoteSetupDialog(
     onDismiss: () -> Unit,
 ) {
     val qrBitmap = remember(session.url) { runCatching { createQrBitmap(session.url) }.getOrNull() }
+    val applyFocus = remember { FocusRequester() }
+    LaunchedEffect(canApply) {
+        if (canApply) runCatching { applyFocus.requestFocus() }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.phone_setup), fontSize = 24.sp, fontWeight = FontWeight.Bold) },
@@ -81,7 +88,10 @@ internal fun RemoteSetupDialog(
         },
         confirmButton = {
             if (canApply) {
-                TvActionButton(onClick = onApply, modifier = Modifier.testTag("remote-setup-apply")) {
+                TvActionButton(
+                    onClick = onApply,
+                    modifier = Modifier.focusRequester(applyFocus).testTag("remote-setup-apply"),
+                ) {
                     Text(stringResource(R.string.apply_tested_source))
                 }
             }
