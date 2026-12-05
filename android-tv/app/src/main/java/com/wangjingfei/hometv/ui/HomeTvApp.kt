@@ -244,7 +244,9 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
     val selectedGroupFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val programmeFocus = remember { FocusRequester() }
-    var previewChannelId by remember { mutableStateOf<String?>(null) }
+    var previewChannelId by remember(state.selectedGroup, state.searchQuery, state.homeFocusChannelId, state.homeFocusRequestVersion) {
+        mutableStateOf<String?>(null)
+    }
     var selectedProgramme by remember { mutableStateOf<Programme?>(null) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var exitArmedAt by remember { mutableLongStateOf(0L) }
@@ -409,7 +411,6 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                             modifier = Modifier.weight(0.46f),
                         )
                         LaunchedEffect(state.selectedGroup, state.searchQuery, state.channels.size, state.homeFocusRequestVersion) {
-                            previewChannelId = visibleChannels.getOrNull(focusIndex)?.id
                             channelListState.scrollToItem(focusIndex)
                             snapshotFlow { channelListState.layoutInfo.visibleItemsInfo.any { it.index == focusIndex } }
                                 .first { it }
