@@ -1,6 +1,6 @@
 # Android TV 应用详细设计
 
-> 状态：当前代码版本为 `0.7.1`（`versionCode=10`，已于 2026-12-05 正式发布）。在 `0.7.0` 交互优化基础上，本版本合入 PR #34：改用显式 `HlsMediaSource.Factory` 并在重新打开/恢复/重试时彻底重置重建、对齐 `PlayerView` 挂载与释放生命周期、补充 Media3 HLS/TS R8 规则，并在首帧超时和播放错误时记录实时诊断快照。实体电视黑屏修复效果与连续多轮恢复仍待现场复测，明细见[《Android TV 开发验证记录》](android-tv-test-report.md)。
+> 状态：当前代码版本为 `0.7.1`（`versionCode=10`，已于 2026-12-05 正式发布）。在 `0.7.0` 交互优化基础上，本版本合入 PR #34：改用显式 `HlsMediaSource.Factory` 并在重新打开/恢复/重试时彻底重置重建、对齐 `PlayerView` 挂载与释放生命周期、补充 Media3 HLS/TS R8 规则，并在首帧超时和播放错误时记录实时诊断快照。2026-12-06（`Asia/Shanghai`）实体电视已确认 `0.7.1` 可正常播放；连续多轮恢复、完整遥控器路径与 4K/长时播放仍待现场复测，明细见[《Android TV 开发验证记录》](android-tv-test-report.md)。
 
 ## 1. 产品定义
 

@@ -49,7 +49,7 @@ make live-check
 - `docs/`：网络拓扑、操作流程、故障排查、EPG 限制和 Android TV 应用规划。
 - `android-tv/`：Kotlin/Compose、Media3、Room 和 Hilt 实现的原生电视客户端。
 
-电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.7.1` 已于 2026-12-05 发布，在 `0.7.0` 全套遥控器与界面交互优化基础上，进一步彻底重建 HLS 媒体源与播放位置、对齐 `PlayerView` 挂载与释放生命周期、补充 Media3 HLS/TS R8 规则，并在首帧超时和报错时自动输出播放器实时诊断快照；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.1)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。目标 Sony 电视首次打开黑屏复测、连续恢复、实体遥控器手感、物理电视 4K、长时间播放和回滚仍属于独立验收项。
+电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.7.1` 已于 2026-12-05 发布，在 `0.7.0` 全套遥控器与界面交互优化基础上，进一步彻底重建 HLS 媒体源与播放位置、对齐 `PlayerView` 挂载与释放生命周期、补充 Media3 HLS/TS R8 规则，并在首帧超时和报错时自动输出播放器实时诊断快照；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.1)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。2026-12-06 实体电视已确认 `0.7.1` 可正常播放；连续多轮恢复、实体遥控器全路径、物理电视 4K、长时间播放和回滚仍属于独立验收项。
 
 ## 安全要求
 
