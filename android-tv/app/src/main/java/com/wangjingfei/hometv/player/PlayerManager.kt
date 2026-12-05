@@ -97,18 +97,25 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
         if (player.playWhenReady) pause() else resumeAtLiveEdge()
     }
 
-    fun cycleAudioLanguage(): String? {
+    data class AudioCycleResult(val language: String?, val trackCount: Int, val changed: Boolean)
+
+    fun cycleAudioLanguage(): AudioCycleResult {
         val languages = player.currentTracks.groups
             .filter { it.type == C.TRACK_TYPE_AUDIO }
             .flatMap { group -> (0 until group.mediaTrackGroup.length).mapNotNull { group.mediaTrackGroup.getFormat(it).language } }
             .distinct()
-        if (languages.isEmpty()) return null
+        if (languages.isEmpty()) return AudioCycleResult(language = null, trackCount = 0, changed = false)
+        if (languages.size == 1) {
+            val only = languages.first()
+            val current = player.trackSelectionParameters.preferredAudioLanguages.firstOrNull()
+            return AudioCycleResult(language = current ?: only, trackCount = 1, changed = false)
+        }
         val current = player.trackSelectionParameters.preferredAudioLanguages.firstOrNull()
         val next = languages[(languages.indexOf(current).takeIf { it >= 0 }?.plus(1) ?: 0) % languages.size]
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(next)
             .build()
-        return next
+        return AudioCycleResult(language = next, trackCount = languages.size, changed = next != current)
     }
 
     fun setSubtitlesEnabled(enabled: Boolean): Boolean {

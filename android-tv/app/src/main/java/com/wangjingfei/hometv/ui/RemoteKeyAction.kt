@@ -18,13 +18,21 @@ internal fun digitFromKeyCode(keyCode: Int): Int? = when (keyCode) {
     else -> null
 }
 
+internal fun isConfirmKeyCode(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_DPAD_CENTER,
+    KeyEvent.KEYCODE_ENTER,
+    KeyEvent.KEYCODE_NUMPAD_ENTER,
+    -> true
+    else -> false
+}
+
 internal fun playerRemoteAction(keyCode: Int, controlsVisible: Boolean): PlayerRemoteAction? {
     when (keyCode) {
         KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> return PlayerRemoteAction.TOGGLE_PLAYBACK
         KeyEvent.KEYCODE_MEDIA_PLAY -> return PlayerRemoteAction.PLAY
         KeyEvent.KEYCODE_MEDIA_PAUSE -> return PlayerRemoteAction.PAUSE
-        KeyEvent.KEYCODE_CHANNEL_UP -> return PlayerRemoteAction.PREVIOUS_CHANNEL
-        KeyEvent.KEYCODE_CHANNEL_DOWN -> return PlayerRemoteAction.NEXT_CHANNEL
+        KeyEvent.KEYCODE_CHANNEL_UP -> return PlayerRemoteAction.NEXT_CHANNEL
+        KeyEvent.KEYCODE_CHANNEL_DOWN -> return PlayerRemoteAction.PREVIOUS_CHANNEL
     }
     if (controlsVisible) {
         return if (keyCode == KeyEvent.KEYCODE_MENU) PlayerRemoteAction.HIDE_CONTROLS else null

@@ -56,6 +56,9 @@ data class MainUiState(
     val isSyncing: Boolean = false,
     val message: String? = null,
     val selectedChannel: Channel? = null,
+    val playbackGroup: String = "全部",
+    val playbackChannelIds: List<String> = emptyList(),
+    val playerNotice: String? = null,
     val controlsVisible: Boolean = true,
     val numericBuffer: String = "",
     val playbackState: Int = Player.STATE_IDLE,
@@ -82,7 +85,7 @@ data class MainUiState(
 ) {
     val shouldKeepScreenOn: Boolean get() = isPlaying
     val isPlaybackActive: Boolean get() = playWhenReady && playbackError == null
-    val shouldAutoHideControls: Boolean get() = playbackError == null
+    val shouldAutoHideControls: Boolean get() = playbackError == null && playWhenReady
     val groups: List<String> get() = listOf("全部", "收藏", "最近") + channels.map { it.group }.distinct()
     val visibleChannels: List<Channel> get() {
         val grouped = when (selectedGroup) {
@@ -94,6 +97,13 @@ data class MainUiState(
         return if (searchQuery.isBlank()) grouped else grouped.filter { it.name.contains(searchQuery, ignoreCase = true) || it.number.toString() == searchQuery }
     }
 
+    fun playbackChannels(): List<Channel> {
+        if (playbackChannelIds.isEmpty() || playbackGroup == "全部") return channels
+        val byId = channels.associateBy { it.id }
+        val scoped = playbackChannelIds.mapNotNull { byId[it] }
+        return if (scoped.size > 1) scoped else channels
+    }
+
     fun currentProgramme(channelId: String, now: Long = System.currentTimeMillis()): Programme? =
         programmes.firstOrNull { it.channelId == channelId && it.startAt <= now && (it.stopAt == null || it.stopAt > now) }
 
@@ -101,10 +111,11 @@ data class MainUiState(
         programmes.firstOrNull { it.channelId == channelId && it.startAt > now }
 
     fun quickChannels(channelId: String, radius: Int = 2): List<Channel> {
-        if (channels.isEmpty()) return emptyList()
-        val currentIndex = channels.indexOfFirst { it.id == channelId }.coerceAtLeast(0)
+        val pool = playbackChannels()
+        if (pool.isEmpty()) return emptyList()
+        val currentIndex = pool.indexOfFirst { it.id == channelId }.coerceAtLeast(0)
         return (-radius..radius)
-            .map { channels[(currentIndex + it + channels.size) % channels.size] }
+            .map { pool[(currentIndex + it + pool.size) % pool.size] }
             .distinctBy { it.id }
     }
 }
@@ -128,6 +139,7 @@ class MainViewModel @Inject constructor(
     private var retryJob: Job? = null
     private var bufferingJob: Job? = null
     private var firstFrameJob: Job? = null
+    private var playerNoticeJob: Job? = null
     private var remoteSetupExpiryJob: Job? = null
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
@@ -308,42 +320,65 @@ class MainViewModel @Inject constructor(
 
     fun openHome() {
         stopRemoteSetup()
+        playerNoticeJob?.cancel()
         if (_uiState.value.screen == AppScreen.PLAYER) {
             cancelPendingPlayback()
             playerManager.stop()
         }
-        _uiState.value = _uiState.value.copy(screen = AppScreen.HOME, controlsVisible = false)
+        _uiState.value = _uiState.value.copy(screen = AppScreen.HOME, controlsVisible = false, playerNotice = null)
     }
     fun openSettings() { _uiState.value = _uiState.value.copy(screen = AppScreen.SETTINGS) }
     fun selectGroup(group: String) { _uiState.value = _uiState.value.copy(selectedGroup = group) }
     fun setSearch(query: String) { _uiState.value = _uiState.value.copy(searchQuery = query) }
 
-    fun play(channel: Channel) {
+    fun play(channel: Channel, preservePlaybackGroup: Boolean = false) {
         stopRemoteSetup()
         switchJob?.cancel()
         retryJob?.cancel()
         retryCount = 0
+        val current = _uiState.value
+        val (nextGroup, nextIds) = when {
+            preservePlaybackGroup && current.playbackChannelIds.contains(channel.id) ->
+                current.playbackGroup to current.playbackChannelIds
+            current.screen == AppScreen.HOME && current.selectedGroup != "全部" -> {
+                val visible = current.visibleChannels
+                if (visible.size > 1 && visible.any { it.id == channel.id }) {
+                    current.selectedGroup to visible.map { it.id }
+                } else {
+                    "全部" to emptyList()
+                }
+            }
+            else -> "全部" to emptyList()
+        }
         startPlayback(channel)
         viewModelScope.launch { repository.markWatched(channel.id) }
-        _uiState.value = _uiState.value.copy(
+        _uiState.value = current.copy(
             screen = AppScreen.PLAYER,
             selectedChannel = channel,
+            playbackGroup = nextGroup,
+            playbackChannelIds = nextIds,
             homeFocusChannelId = channel.id,
             controlsVisible = true,
             playbackError = null,
+            playerNotice = null,
         )
         scheduleControlsHide()
     }
 
     fun switchChannel(delta: Int) {
-        val channels = _uiState.value.channels
+        val channels = _uiState.value.playbackChannels()
         if (channels.isEmpty()) return
         val index = channels.indexOfFirst { it.id == _uiState.value.selectedChannel?.id }.coerceAtLeast(0)
         val candidate = channels[(index + delta + channels.size) % channels.size]
         retryJob?.cancel()
         cancelFirstFrameTimeout()
         retryCount = 0
-        _uiState.value = _uiState.value.copy(selectedChannel = candidate, controlsVisible = true, playbackError = null)
+        _uiState.value = _uiState.value.copy(
+            selectedChannel = candidate,
+            homeFocusChannelId = candidate.id,
+            controlsVisible = true,
+            playbackError = null,
+        )
         switchJob?.cancel()
         switchJob = viewModelScope.launch {
             delay(350)
@@ -353,7 +388,10 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun toggleFavorite(channelId: String) = viewModelScope.launch { repository.toggleFavorite(channelId) }
+    fun toggleFavorite(channelId: String) {
+        if (_uiState.value.screen == AppScreen.PLAYER) onControlsInteraction()
+        viewModelScope.launch { repository.toggleFavorite(channelId) }
+    }
     fun retry() {
         retryJob?.cancel()
         retryCount = 0
@@ -370,9 +408,15 @@ class MainViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(controlsVisible = true)
         scheduleControlsHide()
     }
+    fun onControlsInteraction() {
+        if (_uiState.value.controlsVisible) scheduleControlsHide()
+    }
     fun holdControls() { controlsJob?.cancel() }
     fun resumeControlsTimeout() { if (_uiState.value.controlsVisible) scheduleControlsHide() }
-    fun hideControls() { _uiState.value = _uiState.value.copy(controlsVisible = false) }
+    fun hideControls() {
+        controlsJob?.cancel()
+        _uiState.value = _uiState.value.copy(controlsVisible = false)
+    }
 
     fun enterDigit(digit: Int) {
         val next = (_uiState.value.numericBuffer + digit).takeLast(3)
@@ -380,35 +424,50 @@ class MainViewModel @Inject constructor(
             numericBuffer = next,
             controlsVisible = _uiState.value.screen == AppScreen.PLAYER || _uiState.value.controlsVisible,
         )
+        if (_uiState.value.screen == AppScreen.PLAYER) scheduleControlsHide()
         numericJob?.cancel()
         numericJob = viewModelScope.launch {
             delay(1_200)
-            val number = _uiState.value.numericBuffer.toIntOrNull()
-            val channel = _uiState.value.channels.firstOrNull { it.number == number }
-            if (channel == null) {
-                _uiState.value = _uiState.value.copy(numericBuffer = "", message = "没有 $number 号频道")
+            commitNumericBuffer()
+        }
+    }
+
+    fun commitNumericBuffer(): Boolean {
+        val buffer = _uiState.value.numericBuffer
+        if (buffer.isEmpty()) return false
+        numericJob?.cancel()
+        numericJob = null
+        val number = buffer.toIntOrNull()
+        val channel = _uiState.value.channels.firstOrNull { it.number == number }
+        if (channel == null) {
+            if (_uiState.value.screen == AppScreen.PLAYER) {
+                _uiState.value = _uiState.value.copy(numericBuffer = "")
+                showPlayerNotice("没有 $number 号频道")
             } else {
-                when (_uiState.value.screen) {
-                    AppScreen.HOME -> {
-                        _uiState.value = _uiState.value.copy(
-                            numericBuffer = "",
-                            selectedGroup = "全部",
-                            searchQuery = "",
-                            homeFocusChannelId = channel.id,
-                            homeFocusRequestVersion = _uiState.value.homeFocusRequestVersion + 1,
-                            message = null,
-                        )
-                    }
-                    AppScreen.PLAYER -> {
-                        _uiState.value = _uiState.value.copy(numericBuffer = "")
-                        play(channel)
-                    }
-                    AppScreen.SETUP, AppScreen.SETTINGS -> {
-                        _uiState.value = _uiState.value.copy(numericBuffer = "")
-                    }
+                _uiState.value = _uiState.value.copy(numericBuffer = "", message = "没有 $number 号频道")
+            }
+        } else {
+            when (_uiState.value.screen) {
+                AppScreen.HOME -> {
+                    _uiState.value = _uiState.value.copy(
+                        numericBuffer = "",
+                        selectedGroup = "全部",
+                        searchQuery = "",
+                        homeFocusChannelId = channel.id,
+                        homeFocusRequestVersion = _uiState.value.homeFocusRequestVersion + 1,
+                        message = null,
+                    )
+                }
+                AppScreen.PLAYER -> {
+                    _uiState.value = _uiState.value.copy(numericBuffer = "")
+                    play(channel, preservePlaybackGroup = _uiState.value.playbackChannelIds.contains(channel.id))
+                }
+                AppScreen.SETUP, AppScreen.SETTINGS -> {
+                    _uiState.value = _uiState.value.copy(numericBuffer = "")
                 }
             }
         }
+        return true
     }
 
     fun togglePlayback() {
@@ -423,15 +482,30 @@ class MainViewModel @Inject constructor(
 
     fun pausePlayback() {
         playerManager.pause()
-        showControls()
+        controlsJob?.cancel()
+        _uiState.value = _uiState.value.copy(controlsVisible = true)
     }
 
     fun cycleAudio() {
-        val language = playerManager.cycleAudioLanguage()
-        _uiState.value = _uiState.value.copy(audioLabel = language)
-        viewModelScope.launch { settings.setAudioLanguage(language) }
+        if (_uiState.value.screen == AppScreen.PLAYER) onControlsInteraction()
+        val result = playerManager.cycleAudioLanguage()
+        when {
+            result.trackCount <= 1 -> {
+                if (_uiState.value.screen == AppScreen.PLAYER) {
+                    showPlayerNotice("当前频道仅有一条默认音轨")
+                }
+            }
+            else -> {
+                _uiState.value = _uiState.value.copy(audioLabel = result.language)
+                viewModelScope.launch { settings.setAudioLanguage(result.language) }
+                if (_uiState.value.screen == AppScreen.PLAYER && result.language != null) {
+                    showPlayerNotice("已切换音轨：${result.language}")
+                }
+            }
+        }
     }
     fun toggleSubtitles() {
+        if (_uiState.value.screen == AppScreen.PLAYER) onControlsInteraction()
         val enabled = playerManager.setSubtitlesEnabled(!_uiState.value.subtitlesEnabled)
         _uiState.value = _uiState.value.copy(subtitlesEnabled = enabled)
         viewModelScope.launch { settings.setSubtitlesEnabled(enabled) }
@@ -440,6 +514,17 @@ class MainViewModel @Inject constructor(
         playerManager.setPreferredAudioLanguage(null)
         _uiState.value = _uiState.value.copy(audioLabel = null)
         viewModelScope.launch { settings.setAudioLanguage(null) }
+    }
+
+    private fun showPlayerNotice(text: String) {
+        playerNoticeJob?.cancel()
+        _uiState.value = _uiState.value.copy(playerNotice = text)
+        playerNoticeJob = viewModelScope.launch {
+            delay(PLAYER_NOTICE_DURATION_MS)
+            if (_uiState.value.playerNotice == text) {
+                _uiState.value = _uiState.value.copy(playerNotice = null)
+            }
+        }
     }
 
     fun clearEpg() = viewModelScope.launch {
@@ -541,6 +626,11 @@ class MainViewModel @Inject constructor(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         _uiState.value = _uiState.value.copy(playWhenReady = playWhenReady)
+        if (!playWhenReady) {
+            controlsJob?.cancel()
+        } else if (_uiState.value.controlsVisible) {
+            scheduleControlsHide()
+        }
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -680,6 +770,7 @@ class MainViewModel @Inject constructor(
     private companion object {
         const val REFRESH_INTERVAL_MS = 6 * 60 * 60_000L
         const val FIRST_FRAME_TIMEOUT_MS = 30_000L
+        const val PLAYER_NOTICE_DURATION_MS = 2_500L
         val DIAGNOSTIC_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
             .withZone(ZoneId.systemDefault())
     }
