@@ -49,7 +49,7 @@ make live-check
 - `docs/`：网络拓扑、操作流程、故障排查、EPG 限制和 Android TV 应用规划。
 - `android-tv/`：Kotlin/Compose、Media3、Room 和 Hilt 实现的原生电视客户端。
 
-电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.6.2` 已于 2026-12-04 发布，修复播放器停止后恢复同一直播时沿用旧 HLS 位置、导致再次打开或重试后长时间没有首帧的问题；恢复时会先回到当前 live edge。`0.6.2` 也包含 `0.6.1` 的 Sony/Android TV 更新包签名读取兼容修复。首页采用分组、频道和节目单三栏布局，主要遥控器操作具有统一的高对比焦点态，设置与诊断区域支持独立滚动；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.6.2)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。目标 Sony 电视连续恢复、物理电视 4K、长时间播放和回滚仍属于独立验收项。
+电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.7.0` 已于 2026-12-05 发布，在 `0.6.2` 直播 live-edge 恢复修复与 `0.6.1` 更新包签名读取兼容修复基础上，集中优化了播放器控制条自动隐藏与分组换台、实体 `CH+`/`CH-` 方向、数字键确认直达与瞬态提示、首页三栏焦点保持与选中/焦点视觉区分、防误退，以及首次引导、可滚动诊断列表、弹窗默认焦点和手机扫码页体验；正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.0)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。目标 Sony 电视连续恢复、实体遥控器手感、物理电视 4K、长时间播放和回滚仍属于独立验收项。
 
 ## 安全要求
 
