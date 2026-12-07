@@ -69,6 +69,23 @@ class RemoteNavigationTest {
         waitUntilFocused("home-selected-group")
         press("home-selected-group", Key.DirectionUp)
         waitUntilFocused("home-settings")
+        press("home-settings", Key.DirectionLeft)
+        waitUntilFocused("home-sync")
+        press("home-sync", Key.DirectionLeft)
+        waitUntilFocused("home-search")
+        composeRule.waitUntilDoesNotExist(hasTestTag("home-search-input"), DEVICE_TIMEOUT_MS)
+        press("home-search", Key.Enter)
+        composeRule.waitUntilAtLeastOneExists(hasTestTag("home-search-input"), DEVICE_TIMEOUT_MS)
+        waitUntilFocused("home-search-input")
+        pressSystemBack()
+        waitUntilFocused("home-search")
+        composeRule.waitUntilDoesNotExist(hasTestTag("home-search-input"), DEVICE_TIMEOUT_MS)
+        press("home-search", Key.DirectionDown)
+        waitUntilFocused("home-current-channel")
+        press("home-current-channel", Key.DirectionLeft)
+        waitUntilFocused("home-selected-group")
+        press("home-selected-group", Key.DirectionUp)
+        waitUntilFocused("home-settings")
         press("home-settings", Key.Enter)
 
         composeRule.onNodeWithTag("settings-root").assertIsDisplayed()
@@ -123,6 +140,13 @@ class RemoteNavigationTest {
     private fun pressBack() {
         composeRule.runOnUiThread {
             ViewModelProvider(composeRule.activity)[MainViewModel::class.java].navigateBack()
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun pressSystemBack() {
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
         }
         composeRule.waitForIdle()
     }
