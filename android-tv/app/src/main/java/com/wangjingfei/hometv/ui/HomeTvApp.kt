@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -78,10 +80,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -320,7 +324,7 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                     TvIconButton(
                         onClick = { viewModel.sync() },
                         enabled = !state.isSyncing,
-                        modifier = Modifier.focusProperties { down = topDownFocus },
+                        modifier = Modifier.focusProperties { down = topDownFocus }.testTag("home-sync"),
                     ) {
                         if (state.isSyncing) {
                             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -481,20 +485,85 @@ private fun SearchField(
     onFocusChanged: (Boolean) -> Unit,
     downFocus: FocusRequester,
 ) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onChange,
-        leadingIcon = { Icon(Icons.Default.Search, null) },
-        trailingIcon = { if (query.isNotEmpty()) TvIconButton(onClick = { onChange("") }) { Icon(Icons.Default.Close, stringResource(R.string.clear)) } },
-        placeholder = { Text(stringResource(R.string.search_channel)) },
-        textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
-        singleLine = true,
-        modifier = Modifier.width(260.dp)
-            .height(54.dp)
-            .onFocusChanged { onFocusChanged(it.isFocused) }
-            .focusProperties { down = downFocus }
-            .testTag("home-search"),
-    )
+    val launcherFocus = remember { FocusRequester() }
+    val editorFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var editing by remember { mutableStateOf(false) }
+    var editorReceivedFocus by remember { mutableStateOf(false) }
+    var restoreLauncherFocus by remember { mutableStateOf(false) }
+
+    fun finishEditing(restoreFocus: Boolean) {
+        keyboard?.hide()
+        editorReceivedFocus = false
+        onFocusChanged(false)
+        restoreLauncherFocus = restoreFocus
+        editing = false
+    }
+
+    BackHandler(enabled = editing) { finishEditing(restoreFocus = true) }
+    LaunchedEffect(editing) {
+        if (editing) {
+            editorReceivedFocus = false
+            editorFocus.requestFocus()
+            keyboard?.show()
+        } else if (restoreLauncherFocus) {
+            launcherFocus.requestFocus()
+            restoreLauncherFocus = false
+        }
+    }
+
+    if (editing) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onChange,
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    TvIconButton(onClick = { onChange("") }) {
+                        Icon(Icons.Default.Close, stringResource(R.string.clear))
+                    }
+                }
+            },
+            placeholder = { Text(stringResource(R.string.search_channel)) },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { finishEditing(restoreFocus = true) }),
+            modifier = Modifier.width(260.dp)
+                .height(54.dp)
+                .focusRequester(editorFocus)
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        editorReceivedFocus = true
+                        onFocusChanged(true)
+                    } else if (editorReceivedFocus) {
+                        editorReceivedFocus = false
+                        finishEditing(restoreFocus = false)
+                    }
+                }
+                .focusProperties { down = downFocus }
+                .testTag("home-search-input"),
+        )
+    } else {
+        TvActionButton(
+            onClick = { editing = true },
+            selected = query.isNotEmpty(),
+            modifier = Modifier.width(260.dp)
+                .height(54.dp)
+                .focusRequester(launcherFocus)
+                .focusProperties { down = downFocus }
+                .testTag("home-search"),
+        ) {
+            Icon(Icons.Default.Search, null)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                query.ifBlank { stringResource(R.string.search_channel) },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }
 
 @Composable
