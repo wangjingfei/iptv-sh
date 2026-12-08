@@ -49,7 +49,7 @@ make live-check
 - `docs/`：网络拓扑、操作流程、故障排查、EPG 限制和 Android TV 应用规划。
 - `android-tv/`：Kotlin/Compose、Media3、Room 和 Hilt 实现的原生电视客户端。
 
-电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.7.2` 已于 2026-12-08 发布，在 `0.7.1` 播放重置与诊断修复基础上，修复首页搜索入口在焦点经过时误唤起系统输入法的问题：只有按确认键才进入文字编辑。正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.2)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。目标 Sony 电视搜索输入法行为、连续多轮恢复、实体遥控器全路径、物理电视 4K、长时间播放和回滚仍属于独立验收项。
+电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.7.3` 已于 2026-12-08 发布，在 `0.7.2` 基础上修复播放器数字选台字体颜色看不清、扩展播放器快捷频道栏至当前范围全部频道并阻止边界掉行、移除首页节目单拉取时间/过期提示改为后台静默拉取与失败退避重试，并将首页重构为顶部横向分组 + 双列频道网格布局（一屏 10~12 个频道）。正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.3)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。目标 Sony 电视实机交互观感、连续多轮恢复、实体遥控器全路径、物理电视 4K、长时间播放和回滚仍属于独立验收项。
 
 ## 安全要求
 
