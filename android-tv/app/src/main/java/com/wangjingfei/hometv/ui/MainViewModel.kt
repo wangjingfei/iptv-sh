@@ -41,10 +41,53 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 enum class AppScreen { SETUP, HOME, PLAYER, SETTINGS }
 
 data class SourceDraft(val playlistUrl: String, val epgUrl: String)
+
+internal object GuideRefreshPolicy {
+    const val REFRESH_INTERVAL_MS = 6 * 60 * 60_000L
+    const val EPG_STALE_INTERVAL_MS = 12 * 60 * 60_000L
+    val RETRY_DELAYS_MS = listOf(60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L)
+
+    fun needsBackgroundSync(
+        nowMillis: Long,
+        lastSyncAt: Long,
+        lastEpgSyncAt: Long,
+        hasChannels: Boolean,
+        hasEpgSource: Boolean,
+    ): Boolean {
+        if (!hasChannels) return true
+        if (lastSyncAt <= 0L || nowMillis - lastSyncAt >= REFRESH_INTERVAL_MS) return true
+        if (hasEpgSource && (lastEpgSyncAt <= 0L || nowMillis - lastEpgSyncAt >= EPG_STALE_INTERVAL_MS)) return true
+        return false
+    }
+
+    fun nextCheckDelayMillis(
+        nowMillis: Long,
+        lastSyncAt: Long,
+        lastEpgSyncAt: Long,
+        hasEpgSource: Boolean,
+    ): Long {
+        val nextRefreshIn = (REFRESH_INTERVAL_MS - (nowMillis - lastSyncAt))
+            .coerceIn(RETRY_DELAYS_MS.first(), REFRESH_INTERVAL_MS)
+        val nextEpgStaleIn = if (hasEpgSource && lastEpgSyncAt > 0L) {
+            (EPG_STALE_INTERVAL_MS - (nowMillis - lastEpgSyncAt))
+                .coerceIn(RETRY_DELAYS_MS.first(), EPG_STALE_INTERVAL_MS)
+        } else {
+            REFRESH_INTERVAL_MS
+        }
+        return minOf(nextRefreshIn, nextEpgStaleIn)
+    }
+
+    fun retryDelayMillis(consecutiveFailures: Int): Long {
+        if (consecutiveFailures <= 0) return REFRESH_INTERVAL_MS
+        val index = (consecutiveFailures - 1).coerceAtMost(RETRY_DELAYS_MS.lastIndex)
+        return RETRY_DELAYS_MS[index]
+    }
+}
 
 data class MainUiState(
     val screen: AppScreen = AppScreen.SETUP,
@@ -109,15 +152,6 @@ data class MainUiState(
 
     fun nextProgramme(channelId: String, now: Long = System.currentTimeMillis()): Programme? =
         programmes.firstOrNull { it.channelId == channelId && it.startAt > now }
-
-    fun quickChannels(channelId: String, radius: Int = 2): List<Channel> {
-        val pool = playbackChannels()
-        if (pool.isEmpty()) return emptyList()
-        val currentIndex = pool.indexOfFirst { it.id == channelId }.coerceAtLeast(0)
-        return (-radius..radius)
-            .map { pool[(currentIndex + it + pool.size) % pool.size] }
-            .distinctBy { it.id }
-    }
 }
 
 @HiltViewModel
@@ -145,6 +179,7 @@ class MainViewModel @Inject constructor(
     private var updateDownloadJob: Job? = null
     private var firstFrameChannelId: String? = null
     private var pendingPlaybackChannel: Channel? = null
+    private val syncMutex = Mutex()
     private var retryCount = 0
     @Volatile
     var isSearchFocused: Boolean = false
@@ -213,12 +248,49 @@ class MainViewModel @Inject constructor(
         }
         viewModelScope.launch {
             delay(250)
-            val config = settings.config.first()
-            val stale = System.currentTimeMillis() - settings.lastSyncAt.first() >= REFRESH_INTERVAL_MS
-            if (config.setupComplete && (repository.channels.first().isEmpty() || stale)) sync(config.playlistUrl, config.epgUrl)
+            var consecutiveFailures = 0
             while (true) {
-                delay(REFRESH_INTERVAL_MS)
-                if (settings.config.first().setupComplete) sync()
+                val config = settings.config.first()
+                if (!config.setupComplete) {
+                    consecutiveFailures = 0
+                    delay(GuideRefreshPolicy.RETRY_DELAYS_MS.first())
+                    continue
+                }
+                val now = System.currentTimeMillis()
+                val lastSyncAt = settings.lastSyncAt.first()
+                val lastEpgSyncAt = settings.lastEpgSyncAt.first()
+                val hasChannels = repository.channels.first().isNotEmpty()
+                val hasEpgSource = config.epgUrl.isNotBlank()
+                val needsSync = GuideRefreshPolicy.needsBackgroundSync(
+                    nowMillis = now,
+                    lastSyncAt = lastSyncAt,
+                    lastEpgSyncAt = lastEpgSyncAt,
+                    hasChannels = hasChannels,
+                    hasEpgSource = hasEpgSource,
+                )
+                if (!needsSync) {
+                    consecutiveFailures = 0
+                    delay(
+                        GuideRefreshPolicy.nextCheckDelayMillis(
+                            nowMillis = now,
+                            lastSyncAt = lastSyncAt,
+                            lastEpgSyncAt = lastEpgSyncAt,
+                            hasEpgSource = hasEpgSource,
+                        ),
+                    )
+                    continue
+                }
+                when (syncSilently(config.playlistUrl, config.epgUrl)) {
+                    true -> {
+                        consecutiveFailures = 0
+                        delay(GuideRefreshPolicy.REFRESH_INTERVAL_MS)
+                    }
+                    false -> {
+                        consecutiveFailures += 1
+                        delay(GuideRefreshPolicy.retryDelayMillis(consecutiveFailures))
+                    }
+                    null -> delay(GuideRefreshPolicy.RETRY_DELAYS_MS.first())
+                }
             }
         }
         viewModelScope.launch {
@@ -300,29 +372,50 @@ class MainViewModel @Inject constructor(
         if (_uiState.value.isSyncing) return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, message = null)
-            runCatching { repository.sync(playlistUrl.trim(), epgUrl.trim()) }
-                .onSuccess {
-                    val syncMessage = when {
-                        it.playlistUpdated && it.epgUpdated -> "已同步 ${it.channelCount} 个频道、${it.programmeCount} 条节目"
-                        it.playlistUpdated -> "已更新 ${it.channelCount} 个频道，节目单无变化"
-                        it.epgUpdated -> "频道列表无变化，已更新 ${it.programmeCount} 条节目"
-                        else -> "已检查 ${it.channelCount} 个频道，数据均为最新"
+            syncMutex.lock()
+            try {
+                runCatching { repository.sync(playlistUrl.trim(), epgUrl.trim()) }
+                    .onSuccess {
+                        val syncMessage = when {
+                            it.playlistUpdated && it.epgUpdated -> "已同步 ${it.channelCount} 个频道、${it.programmeCount} 条节目"
+                            it.playlistUpdated -> "已更新 ${it.channelCount} 个频道，节目单无变化"
+                            it.epgUpdated -> "频道列表无变化，已更新 ${it.programmeCount} 条节目"
+                            else -> "已检查 ${it.channelCount} 个频道，数据均为最新"
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            isSyncing = false,
+                            screen = AppScreen.HOME,
+                            message = it.warning ?: syncMessage,
+                            lastSyncWarning = it.warning,
+                        )
                     }
-                    _uiState.value = _uiState.value.copy(
-                        isSyncing = false,
-                        screen = AppScreen.HOME,
-                        message = it.warning ?: syncMessage,
-                        lastSyncWarning = it.warning,
-                    )
-                }
-                .onFailure {
-                    val cached = _uiState.value.channels.isNotEmpty()
-                    _uiState.value = _uiState.value.copy(
-                        isSyncing = false,
-                        screen = if (cached) _uiState.value.screen else AppScreen.SETUP,
-                        message = it.message ?: "同步失败",
-                    )
-                }
+                    .onFailure {
+                        val cached = _uiState.value.channels.isNotEmpty()
+                        _uiState.value = _uiState.value.copy(
+                            isSyncing = false,
+                            screen = if (cached) _uiState.value.screen else AppScreen.SETUP,
+                            message = it.message ?: "同步失败",
+                        )
+                    }
+            } finally {
+                syncMutex.unlock()
+            }
+        }
+    }
+
+    private suspend fun syncSilently(playlistUrl: String, epgUrl: String): Boolean? {
+        if (_uiState.value.isSyncing || !syncMutex.tryLock()) return null
+        return try {
+            val result = runCatching { repository.sync(playlistUrl.trim(), epgUrl.trim()) }
+            result.fold(
+                onSuccess = {
+                    _uiState.value = _uiState.value.copy(lastSyncWarning = it.warning)
+                    !it.epgFailed
+                },
+                onFailure = { false },
+            )
+        } finally {
+            syncMutex.unlock()
         }
     }
 
@@ -794,7 +887,6 @@ class MainViewModel @Inject constructor(
     }
 
     private companion object {
-        const val REFRESH_INTERVAL_MS = 6 * 60 * 60_000L
         const val FIRST_FRAME_TIMEOUT_MS = 30_000L
         const val PLAYER_NOTICE_DURATION_MS = 2_500L
         val DIAGNOSTIC_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")

@@ -14,7 +14,6 @@
     <string name="use_cache">使用本地缓存进入</string>
     <string name="sync">同步</string>
     <string name="settings">设置</string>
-    <string name="epg_stale">节目单已过期，直播仍可正常使用</string>
     <string name="epg_last_sync">节目单缓存：%1$s</string>
     <string name="never_synced">从未成功同步</string>
     <string name="group_empty">这个分组暂无频道</string>
@@ -25,7 +24,6 @@
     <string name="favorite">收藏</string>
     <string name="default_audio">默认音轨</string>
     <string name="no_epg">暂无节目单</string>
-    <string name="next_program">接下来  %1$s</string>
     <string name="programme_guide">节目单</string>
     <string name="no_future_programme">暂无未来节目</string>
     <string name="programme_time_range">%1$s–%2$s</string>
