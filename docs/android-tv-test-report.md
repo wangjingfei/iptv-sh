@@ -2,23 +2,30 @@
 
 ## 当前结论
 
-`0.7.2` 已于 2026-12-08（`Asia/Shanghai`）正式发布，在 `0.7.1` 播放重置与诊断修复基础上修复首页搜索输入法误触。公开 APK、更新清单、固定更新入口和长期签名身份已复核一致；2026-12-06 实体电视实测确认 `0.7.1` 可正常播放，`0.7.2` 的 Sony 输入法行为仍待现场复测。
+`0.7.3` 已于 2026-12-08（`Asia/Shanghai`）正式发布，在 `0.7.2` 基础上修复播放器数字选台字体颜色、扩展播放器快捷频道栏至全部频道并阻止边界掉行、移除首页节目单拉取时间/过期提示改为后台静默拉取与失败退避重试，并将首页重构为顶部横向分组 + 双列频道网格布局。公开 APK、更新清单、固定更新入口和长期签名身份已复核一致；2026-12-06 实体电视实测确认 `0.7.1` 可正常播放，`0.7.3` 交互优化与双列布局仍待实体电视现场复测。
 
 ## 当前验收范围
 
-- 当前完成状态：PR #34 播放重置/生命周期修复与诊断快照、候选版本 PR #35、本地验证、API 34 Android TV 设备测试、`v0.7.1` 长期签名 APK、更新清单、GitHub Release、固定更新入口核验，以及 2026-12-06 实体电视升级 `0.7.1` 后恢复播放确认。
-- 延期实机状态：目标 Sony 电视连续多轮 Home/重新打开复测、实体遥控器全路径、客厅远距离焦点观感、家庭实网手机扫码、4K、连续播放一小时和回滚验证。
+- 当前完成状态：PR #41 播放器与首页交互/布局优化及 `v0.7.3` 候选版本、本地验证、API 34 Android TV 设备测试、`v0.7.3` 长期签名 APK、更新清单、GitHub Release、固定更新入口核验，以及 2026-12-06 实体电视升级 `0.7.1` 后恢复播放确认。
+- 延期实机状态：目标 Sony 电视 `0.7.3` 实机交互观感（数字选台清晰度、播放器长列表滑动与首页双列网格）、连续多轮 Home/重新打开复测、实体遥控器全路径、家庭实网手机扫码、4K、连续播放一小时和回滚验证。
 - 恢复实机验证时继续使用本文后面的步骤和原有生产验收标准，不因本次延期而删除或降低要求。
 
-## 2026-12-08 播放器交互、首页静默刷新与双列网格布局优化（v0.7.3 候选版本）
+## 2026-12-08 播放器交互、首页静默刷新与双列网格布局优化（v0.7.3 正式发布）
 
 | 项目 | 结果 | 说明 |
 | --- | --- | --- |
-| 候选版本 | 准备中 | `versionCode=12`、`versionName=0.7.3`；待 PR review、CI `build` 与 API 34 `instrumentation` 全部通过并合并后，在合并提交上创建 `v0.7.3` 标签触发正式发布 |
+| 修复与候选 PR | 已合并 | PR #41 合并提交 `a7866d8`；Run `48093080548` 的 `build`（8m17s）与 API 34 Android TV `instrumentation`（7m46s）均通过 |
 | 现场反馈 | 已记录 | 1）遥控器按数字键时浮层数字颜色看不清；2）播放界面左右滑动快捷频道栏只能看到前后 5 个频道，且滑到最右侧继续按右键会掉到下一行控制按钮；3）频道选择页不要展示节目单拉取时间或过期提示，节目单过时时改为后台默默拉取、失败后过一会儿自动重试；4）首页原单列卡片过高，一屏可见频道数太少 |
 | 根因与修复 | 已实现 | 1）`ChannelNumberOverlay` 显式指定 `TextPrimary` 并改为 `widthIn(min = 160.dp)` + 水平内边距，解决无 `Surface` 播放器界面下黑字叠加深底问题；2）`PlayerOverlay` 改用 `playbackChannels()` 展示完整有序频道并自动滚动聚焦当前频道，为 `LazyRow` 增加 `focusGroup()` 并在首尾配置 `left`/`right`/`up = FocusRequester.Cancel` 防止边界掉行；3）移除首页节目单时间/过期提示，新增 `GuideRefreshPolicy`、`SyncResult.epgFailed` 与带互斥锁的 `syncSilently()`，节目单未拉取或超 12 小时自动后台静默拉取并按 1/5/15/30 分钟退避重试；4）首页按方案 B 重构为“顶部横向分组条 + 66% 双列紧凑频道网格（单卡高 66dp，一屏 10~12 个频道）+ 34% 右侧节目单”，左列按左或顶行按上可直达顶部分组条，右列/末行孤立项按右进入节目单 |
-| 自动化覆盖 | 本地单测通过，设备测试待 CI 运行 | `MainUiStateTest` 覆盖完整频道列表、分组范围与 `GuideRefreshPolicy` 过时/退避策略；`RemoteNavigationTest` 预置 6 频道（`900..905`）覆盖播放器横向越过 5 频道及最右停驻，以及首页双列网格列间移动、左列直达顶部分组条、顶栏搜索→分组条→频道网格焦点路径；本机无 KVM/ADB 设备，需由 GitHub Actions instrumentation 运行验证 |
-| 本地验证 | 通过（签名链路由 CI 覆盖） | `make check`、`git diff --check`、完整 `make android-check`（`testDebugUnitTest`、`compileDebugAndroidTestKotlin`、`assembleDebug`、`assembleRelease`、`lintDebug`）均通过；本机未安装 Android 36 build-tools，临时签名链路检查与正式签名发布由 GitHub Actions 工作流执行 |
+| 自动化覆盖 | 通过 | `MainUiStateTest` 覆盖完整频道列表、分组范围与 `GuideRefreshPolicy` 过时/退避策略；`RemoteNavigationTest` 预置 6 频道（`900..905`）覆盖播放器横向越过 5 频道及最右停驻，以及首页双列网格列间移动、左列直达顶部分组条、顶栏搜索→分组条→频道网格焦点路径；CI `build` 与 API 34 `instrumentation` 均通过 |
+| 本地验证 | 通过 | `make check`、`git diff --check`、完整 `make android-check`（`testDebugUnitTest`、`compileDebugAndroidTestKotlin`、`assembleDebug`、`assembleRelease`、`lintDebug`）均通过；本机无 Android 36 build-tools，签名链路由 GitHub Actions 完成 |
+| 版本 | 已发布 | `versionCode=12`、`versionName=0.7.3`；标签 `v0.7.3` 已打在合并提交 `a7866d8` |
+| 正式发布工作流 | 通过 | `v0.7.3` 标签触发运行 `48094937633`；`build`（4m39s，长期 keystore 恢复、单测、签名 Release 构建、更新清单生成校验与 artifact 上传）和独立 `publish`（11s）均成功 |
+| 公开 Release | 通过 | “家庭电视 0.7.3”于 2026-12-08 23:38:00（`Asia/Shanghai`，UTC `2026-12-08T15:38:00Z`）发布，非草稿、非预发布；包含 `home-tv-0.7.3.apk` 和 `update.json` |
+| APK 元数据 | 通过 | 包名 `com.wangjingfei.hometv`，`versionCode=12`，`versionName=0.7.3`，最低 API 23，目标 API 36，文件大小 `3320546` 字节 |
+| APK 完整性 | 通过 | 公开 APK SHA-256 为 `0c7e1e40145d1828abeb1d565855978858db1b94cefe2f2535c8af4ac8d6b749`，与 `update.json` 的摘要和大小完全一致 |
+| 签名身份 | 通过 | `apksigner` 校验通过，证书 SHA-256 为 `2759ad17a978eda42ee4d1821088114c03785e1beb538c7e2995e66cd3d376a6`，与 `0.5.0` 至 `0.7.2` 长期签名身份一致 |
+| 固定更新入口 | 通过 | `releases/latest/download/update.json` 与 `v0.7.3` Release 中的 `update.json` 逐字节一致，APK URL 指向 `home-tv-0.7.3.apk` |
 | 升级与回滚 | 无数据迁移 | 仅调整 Compose UI、焦点行为与后台刷新策略，不涉及数据库、配置、网络协议或长期签名链变更；可从 `0.5.0`–`0.7.2` 原位覆盖升级，回滚可直接安装 `0.7.2`，无需数据迁移 |
 | 实机范围 | 未验证 | 实体电视上数字选台清晰度、播放器长列表滑动与边界停驻、首页双列网格 10 英尺字号可读性与遥控器手感，以及真实网络下后台静默重试均待目标电视复测 |
 
