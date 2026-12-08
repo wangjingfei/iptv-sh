@@ -57,6 +57,7 @@ data class SyncResult(
     val playlistUpdated: Boolean,
     val epgUpdated: Boolean,
     val warning: String? = null,
+    val epgFailed: Boolean = false,
 )
 
 data class HttpMetadata(

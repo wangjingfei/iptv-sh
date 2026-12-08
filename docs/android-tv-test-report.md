@@ -10,6 +10,18 @@
 - 延期实机状态：目标 Sony 电视连续多轮 Home/重新打开复测、实体遥控器全路径、客厅远距离焦点观感、家庭实网手机扫码、4K、连续播放一小时和回滚验证。
 - 恢复实机验证时继续使用本文后面的步骤和原有生产验收标准，不因本次延期而删除或降低要求。
 
+## 2026-12-08 播放器交互、首页静默刷新与双列网格布局优化（v0.7.3 候选版本）
+
+| 项目 | 结果 | 说明 |
+| --- | --- | --- |
+| 候选版本 | 准备中 | `versionCode=12`、`versionName=0.7.3`；待 PR review、CI `build` 与 API 34 `instrumentation` 全部通过并合并后，在合并提交上创建 `v0.7.3` 标签触发正式发布 |
+| 现场反馈 | 已记录 | 1）遥控器按数字键时浮层数字颜色看不清；2）播放界面左右滑动快捷频道栏只能看到前后 5 个频道，且滑到最右侧继续按右键会掉到下一行控制按钮；3）频道选择页不要展示节目单拉取时间或过期提示，节目单过时时改为后台默默拉取、失败后过一会儿自动重试；4）首页原单列卡片过高，一屏可见频道数太少 |
+| 根因与修复 | 已实现 | 1）`ChannelNumberOverlay` 显式指定 `TextPrimary` 并改为 `widthIn(min = 160.dp)` + 水平内边距，解决无 `Surface` 播放器界面下黑字叠加深底问题；2）`PlayerOverlay` 改用 `playbackChannels()` 展示完整有序频道并自动滚动聚焦当前频道，为 `LazyRow` 增加 `focusGroup()` 并在首尾配置 `left`/`right`/`up = FocusRequester.Cancel` 防止边界掉行；3）移除首页节目单时间/过期提示，新增 `GuideRefreshPolicy`、`SyncResult.epgFailed` 与带互斥锁的 `syncSilently()`，节目单未拉取或超 12 小时自动后台静默拉取并按 1/5/15/30 分钟退避重试；4）首页按方案 B 重构为“顶部横向分组条 + 66% 双列紧凑频道网格（单卡高 66dp，一屏 10~12 个频道）+ 34% 右侧节目单”，左列按左或顶行按上可直达顶部分组条，右列/末行孤立项按右进入节目单 |
+| 自动化覆盖 | 本地单测通过，设备测试待 CI 运行 | `MainUiStateTest` 覆盖完整频道列表、分组范围与 `GuideRefreshPolicy` 过时/退避策略；`RemoteNavigationTest` 预置 6 频道（`900..905`）覆盖播放器横向越过 5 频道及最右停驻，以及首页双列网格列间移动、左列直达顶部分组条、顶栏搜索→分组条→频道网格焦点路径；本机无 KVM/ADB 设备，需由 GitHub Actions instrumentation 运行验证 |
+| 本地验证 | 通过（签名链路由 CI 覆盖） | `make check`、`git diff --check`、完整 `make android-check`（`testDebugUnitTest`、`compileDebugAndroidTestKotlin`、`assembleDebug`、`assembleRelease`、`lintDebug`）均通过；本机未安装 Android 36 build-tools，临时签名链路检查与正式签名发布由 GitHub Actions 工作流执行 |
+| 升级与回滚 | 无数据迁移 | 仅调整 Compose UI、焦点行为与后台刷新策略，不涉及数据库、配置、网络协议或长期签名链变更；可从 `0.5.0`–`0.7.2` 原位覆盖升级，回滚可直接安装 `0.7.2`，无需数据迁移 |
+| 实机范围 | 未验证 | 实体电视上数字选台清晰度、播放器长列表滑动与边界停驻、首页双列网格 10 英尺字号可读性与遥控器手感，以及真实网络下后台静默重试均待目标电视复测 |
+
 ## 2026-12-08 首页搜索输入法修复与正式发布
 
 | 项目 | 结果 | 说明 |

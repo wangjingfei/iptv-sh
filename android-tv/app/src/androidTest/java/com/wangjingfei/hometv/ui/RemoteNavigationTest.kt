@@ -57,6 +57,17 @@ class RemoteNavigationTest {
         composeRule.waitUntilAtLeastOneExists(hasTestTag("player-overlay"), DEVICE_TIMEOUT_MS)
         waitUntilFocused("player-current-channel")
 
+        press("player-current-channel", Key.DirectionRight)
+        waitUntilFocused("player-channel-902")
+        press("player-channel-902", Key.DirectionRight)
+        waitUntilFocused("player-channel-903")
+        press("player-channel-903", Key.DirectionRight)
+        waitUntilFocused("player-channel-904")
+        press("player-channel-904", Key.DirectionRight)
+        waitUntilFocused("player-channel-905")
+        press("player-channel-905", Key.DirectionRight)
+        waitUntilFocused("player-channel-905")
+
         pressBack()
         composeRule.waitUntilDoesNotExist(hasTestTag("player-overlay"), DEVICE_TIMEOUT_MS)
         waitUntilFocused("player-root")
@@ -65,6 +76,13 @@ class RemoteNavigationTest {
         composeRule.waitUntilAtLeastOneExists(hasTestTag("home-current-channel"), DEVICE_TIMEOUT_MS)
         waitUntilFocused("home-current-channel")
 
+        press("home-current-channel", Key.DirectionLeft)
+        composeRule.waitUntil(DEVICE_TIMEOUT_MS) {
+            runCatching {
+                composeRule.onNodeWithTag("home-current-channel-900", useUnmergedTree = true).assertIsDisplayed()
+            }.isSuccess
+        }
+        waitUntilFocused("home-current-channel")
         press("home-current-channel", Key.DirectionLeft)
         waitUntilFocused("home-selected-group")
         press("home-selected-group", Key.DirectionUp)
@@ -81,6 +99,8 @@ class RemoteNavigationTest {
         waitUntilFocused("home-search")
         composeRule.waitUntilDoesNotExist(hasTestTag("home-search-input"), DEVICE_TIMEOUT_MS)
         press("home-search", Key.DirectionDown)
+        waitUntilFocused("home-selected-group")
+        press("home-selected-group", Key.DirectionDown)
         waitUntilFocused("home-current-channel")
         press("home-current-channel", Key.DirectionLeft)
         waitUntilFocused("home-selected-group")
@@ -172,34 +192,28 @@ class RemoteNavigationTest {
             withDatabase { database ->
                 originalTestChannels = database.iptvDao().getChannels().filter { it.id in TEST_CHANNEL_IDS }
                 database.iptvDao().upsertChannels(
-                    listOf(
+                    TEST_CHANNEL_NUMBERS.map { number ->
                         ChannelEntity(
-                            id = TEST_CHANNEL_900_ID,
-                            name = "遥控器测试频道 900",
-                            streamUrl = "http://127.0.0.1:65534/unavailable/index.m3u8",
+                            id = testChannelId(number),
+                            name = "遥控器测试频道 $number",
+                            streamUrl = "http://127.0.0.1:65534/unavailable-$number/index.m3u8",
                             groupName = "测试",
-                            channelNumber = 900,
-                        ),
-                        ChannelEntity(
-                            id = TEST_CHANNEL_901_ID,
-                            name = "遥控器测试频道 901",
-                            streamUrl = "http://127.0.0.1:65534/unavailable-901/index.m3u8",
-                            groupName = "测试",
-                            channelNumber = 901,
-                        ),
-                    ),
+                            channelNumber = number,
+                        )
+                    },
                 )
             }
             settings.saveConfig(originalConfig.playlistUrl, originalConfig.epgUrl, complete = true)
-            settings.setLastChannel(TEST_CHANNEL_900_ID)
+            settings.setLastChannel(testChannelId(900))
             settings.setLastSyncAt(System.currentTimeMillis())
         }
 
         override fun after() = runBlocking {
             withDatabase { database ->
+                val placeholders = TEST_CHANNEL_IDS.joinToString(",") { "?" }
                 database.openHelper.writableDatabase.execSQL(
-                    "DELETE FROM channels WHERE id IN (?, ?)",
-                    arrayOf(TEST_CHANNEL_900_ID, TEST_CHANNEL_901_ID),
+                    "DELETE FROM channels WHERE id IN ($placeholders)",
+                    TEST_CHANNEL_IDS.toTypedArray(),
                 )
                 if (originalTestChannels.isNotEmpty()) database.iptvDao().upsertChannels(originalTestChannels)
             }
@@ -222,8 +236,8 @@ class RemoteNavigationTest {
 
     private companion object {
         const val DEVICE_TIMEOUT_MS = 30_000L
-        const val TEST_CHANNEL_900_ID = "codex-remote-navigation-test-900"
-        const val TEST_CHANNEL_901_ID = "codex-remote-navigation-test-901"
-        val TEST_CHANNEL_IDS = setOf(TEST_CHANNEL_900_ID, TEST_CHANNEL_901_ID)
+        val TEST_CHANNEL_NUMBERS = (900..905).toList()
+        fun testChannelId(number: Int): String = "codex-remote-navigation-test-$number"
+        val TEST_CHANNEL_IDS = TEST_CHANNEL_NUMBERS.map(::testChannelId).toSet()
     }
 }

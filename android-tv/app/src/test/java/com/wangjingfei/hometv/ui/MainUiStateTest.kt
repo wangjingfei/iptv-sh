@@ -63,14 +63,14 @@ class MainUiStateTest {
     }
 
     @Test
-    fun quickChannelsStayUniqueForSmallChannelLists() {
-        val channels = (1..3).map { Channel("id-$it", "频道 $it", "http://192.168.1.2/$it.m3u8", "测试", it) }
+    fun playbackChannelsReturnFullOrderedListWithoutFiveChannelLimit() {
+        val channels = (1..8).map { Channel("id-$it", "频道 $it", "http://192.168.1.2/$it.m3u8", "测试", it) }
 
-        assertThat(MainUiState(channels = channels).quickChannels("id-2").map { it.id })
-            .containsExactly("id-3", "id-1", "id-2")
+        assertThat(MainUiState(channels = channels).playbackChannels().map { it.id })
+            .containsExactly("id-1", "id-2", "id-3", "id-4", "id-5", "id-6", "id-7", "id-8")
             .inOrder()
-        assertThat(MainUiState(channels = channels.take(1)).quickChannels("id-1")).containsExactly(channels.first())
-        assertThat(MainUiState().quickChannels("missing")).isEmpty()
+        assertThat(MainUiState(channels = channels.take(1)).playbackChannels()).containsExactly(channels.first())
+        assertThat(MainUiState().playbackChannels()).isEmpty()
     }
 
     @Test
@@ -81,9 +81,62 @@ class MainUiStateTest {
             playbackChannelIds = listOf("a", "c"),
         )
         assertThat(state.playbackChannels().map { it.id }).containsExactly("a", "c").inOrder()
-        assertThat(state.quickChannels("a").map { it.id }).containsExactly("a", "c")
 
         val singleInGroup = state.copy(playbackChannelIds = listOf("a"))
         assertThat(singleInGroup.playbackChannels().map { it.id }).containsExactly("a", "b", "c").inOrder()
+    }
+
+    @Test
+    fun guideRefreshPolicyDetectsStaleEpgAndBacksOffOnFailure() {
+        val now = 20 * 60 * 60_000L
+        val recentSync = now - 60 * 60_000L
+        val recentEpg = now - 2 * 60 * 60_000L
+        val staleEpg = now - GuideRefreshPolicy.EPG_STALE_INTERVAL_MS
+
+        assertThat(
+            GuideRefreshPolicy.needsBackgroundSync(
+                nowMillis = now,
+                lastSyncAt = recentSync,
+                lastEpgSyncAt = recentEpg,
+                hasChannels = true,
+                hasEpgSource = true,
+            ),
+        ).isFalse()
+
+        assertThat(
+            GuideRefreshPolicy.needsBackgroundSync(
+                nowMillis = now,
+                lastSyncAt = recentSync,
+                lastEpgSyncAt = 0L,
+                hasChannels = true,
+                hasEpgSource = true,
+            ),
+        ).isTrue()
+
+        assertThat(
+            GuideRefreshPolicy.needsBackgroundSync(
+                nowMillis = now,
+                lastSyncAt = recentSync,
+                lastEpgSyncAt = staleEpg,
+                hasChannels = true,
+                hasEpgSource = true,
+            ),
+        ).isTrue()
+
+        assertThat(
+            GuideRefreshPolicy.needsBackgroundSync(
+                nowMillis = now,
+                lastSyncAt = recentSync,
+                lastEpgSyncAt = 0L,
+                hasChannels = true,
+                hasEpgSource = false,
+            ),
+        ).isFalse()
+
+        assertThat(GuideRefreshPolicy.retryDelayMillis(1)).isEqualTo(60_000L)
+        assertThat(GuideRefreshPolicy.retryDelayMillis(2)).isEqualTo(5 * 60_000L)
+        assertThat(GuideRefreshPolicy.retryDelayMillis(3)).isEqualTo(15 * 60_000L)
+        assertThat(GuideRefreshPolicy.retryDelayMillis(4)).isEqualTo(30 * 60_000L)
+        assertThat(GuideRefreshPolicy.retryDelayMillis(10)).isEqualTo(30 * 60_000L)
     }
 }

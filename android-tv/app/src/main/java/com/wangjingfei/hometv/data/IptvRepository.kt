@@ -71,6 +71,7 @@ class IptvRepository @Inject constructor(
             warning = (importWarnings + listOfNotNull(
                 epgResult.exceptionOrNull()?.let { "节目单更新失败，已保留原缓存：${it.message}" },
             )).takeIf { it.isNotEmpty() }?.take(3)?.joinToString("；"),
+            epgFailed = epgResult.isFailure,
         )
     }
 
