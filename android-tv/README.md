@@ -1,6 +1,6 @@
 # Android TV 客户端
 
-`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。当前候选版本为 `0.7.2`，在 `0.7.1` 播放重置与诊断修复基础上，修复首页搜索入口在焦点经过时误唤起系统输入法的问题：只有按确认键才进入文字编辑。`0.7.1` 正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.1)。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
+`android-tv/` 是“家庭电视”原生 Android TV / Google TV 客户端。`0.7.2` 已于 2026-12-08 发布，在 `0.7.1` 播放重置与诊断修复基础上，修复首页搜索入口在焦点经过时误唤起系统输入法的问题：只有按确认键才进入文字编辑。正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.2)。正式版自更新流程、长期 release keystore、GitHub Secrets、云端签名和固定更新地址均已验证，GitHub Actions 使用 API 34 Android TV 镜像执行设备测试。
 
 ## 已实现
 
