@@ -49,9 +49,9 @@ make live-check
 - `docs/`：网络拓扑、操作流程、故障排查、EPG 限制和 Android TV 应用规划。
 - `android-tv/`：Kotlin/Compose、Media3、Room 和 Hilt 实现的原生电视客户端。
 
-电视客户端的产品、交互、架构、测试和验收基线见 [Android TV 应用详细设计](docs/android-tv-player.md)。`0.7.3` 已于 2026-12-08 发布，在 `0.7.2` 基础上修复播放器数字选台字体颜色看不清、扩展播放器快捷频道栏至当前范围全部频道并阻止边界掉行、移除首页节目单拉取时间/过期提示改为后台静默拉取与失败退避重试，并将首页重构为顶部横向分组 + 双列频道网格布局（一屏 10~12 个频道）。正式安装包见 [GitHub Release](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.3)。自动更新清单、长期 release keystore、GitHub Secrets 和云端签名流程均已建立并验证，本地测试与 CI 结果以[开发验证记录](docs/android-tv-test-report.md)为准。目标 Sony 电视实机交互观感、连续多轮恢复、实体遥控器全路径、物理电视 4K、长时间播放和回滚仍属于独立验收项。
+电视客户端的交互与架构见 [Android TV 应用详细设计](docs/android-tv-player.md)。[家庭电视 0.7.4](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.4) 于 2026-12-13 发布。签名、更新入口与设备测试见[开发验证记录](docs/android-tv-test-report.md)，实体 Sony 电视仍待复测。
 
-`0.7.4` 候选版采用左侧分组、中间双列频道、右侧节目单。连按只打开最后选中的频道，等待首帧时用小横幅显示目标频道与节目，久等可主动重试。不预加载相邻频道，也不改变 NAS 的按需 HLS 启动方式。
+首页采用左侧分组、中间双列频道、右侧节目单。连按只打开最后选中的频道，等待首帧时用小横幅显示目标频道与节目，久等可主动重试。不预加载相邻频道，也不改变 NAS 的按需 HLS 启动方式。
 
 ## 安全要求
 
