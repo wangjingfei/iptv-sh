@@ -21,6 +21,11 @@ import com.wangjingfei.hometv.data.SettingsRepository
 import com.wangjingfei.hometv.data.SourceConfig
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -34,6 +39,58 @@ class RemoteNavigationTest {
     val rules: TestRule = RuleChain
         .outerRule(SeedConfiguredHomeRule())
         .around(composeRule)
+
+    private fun verifyRapidChannelSteps() {
+        val viewModel = ViewModelProvider(composeRule.activity)[MainViewModel::class.java]
+        composeRule.runOnUiThread {
+            viewModel.play(viewModel.uiState.value.channels.first { it.id == testChannelId(900) })
+        }
+        composeRule.waitUntil(DEVICE_TIMEOUT_MS) { viewModel.playerManager.currentChannel.value?.number == 900 }
+        composeRule.runOnUiThread {
+            viewModel.hideControls()
+            val channel = viewModel.uiState.value.selectedChannel!!
+            assertEquals(900, channel.number)
+            viewModel.switchChannel(1)
+            assertEquals(901, viewModel.uiState.value.pendingSwitchChannel?.number)
+            viewModel.switchChannel(-1)
+            assertNull(viewModel.uiState.value.pendingSwitchChannel)
+            viewModel.switchChannel(1)
+            viewModel.switchChannel(1)
+            assertEquals(902, viewModel.uiState.value.pendingSwitchChannel?.number)
+            assertEquals(channel.id, viewModel.uiState.value.selectedChannel?.id)
+            assertEquals(channel.id, viewModel.playerManager.player.currentMediaItem?.mediaId)
+        }
+        composeRule.waitUntil(DEVICE_TIMEOUT_MS) {
+            viewModel.playerManager.currentChannel.value?.number == 902
+        }
+        assertEquals(902, viewModel.uiState.value.selectedChannel?.number)
+        assertNull(viewModel.uiState.value.pendingSwitchChannel)
+        composeRule.waitUntilDoesNotExist(hasTestTag("player-overlay"), DEVICE_TIMEOUT_MS)
+    }
+
+    private fun verifySlowConnectionRetry() {
+        val viewModel = ViewModelProvider(composeRule.activity)[MainViewModel::class.java]
+        MockWebServer().use { server ->
+            repeat(2) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
+            server.start()
+            val url = server.url("/slow/index.m3u8").toString()
+            composeRule.runOnUiThread {
+                val channel = viewModel.uiState.value.channels.first { it.id == testChannelId(903) }
+                viewModel.play(channel.copy(streamUrl = url))
+                viewModel.hideControls()
+            }
+            composeRule.waitUntilAtLeastOneExists(hasTestTag("player-channel-status"), DEVICE_TIMEOUT_MS)
+            composeRule.waitUntil(DEVICE_TIMEOUT_MS) { viewModel.uiState.value.firstFrameWait == FirstFrameWait.SLOW }
+            assertNull(viewModel.uiState.value.playbackError)
+            press("player-root", Key.Enter)
+            waitUntilFocused("player-retry")
+            press("player-retry", Key.Enter)
+            composeRule.waitUntil(DEVICE_TIMEOUT_MS) { server.requestCount >= 2 }
+            assertNull(viewModel.uiState.value.playbackError)
+            composeRule.runOnUiThread { viewModel.openHome() }
+            assertNull(viewModel.uiState.value.firstFrameWait)
+        }
+    }
 
     @Test
     fun configuredHomeSupportsPlayerAndSettingsRemotePaths() {
@@ -101,7 +158,15 @@ class RemoteNavigationTest {
         press("home-search", Key.DirectionDown)
         waitUntilFocused("home-selected-group")
         press("home-selected-group", Key.DirectionDown)
+        waitUntilFocused("home-selected-group")
+        val model = ViewModelProvider(composeRule.activity)[MainViewModel::class.java]
+        assertEquals("收藏", model.uiState.value.selectedGroup)
+        press("home-selected-group", Key.DirectionUp)
+        waitUntilFocused("home-selected-group")
+        assertEquals("全部", model.uiState.value.selectedGroup)
+        press("home-selected-group", Key.DirectionRight)
         waitUntilFocused("home-current-channel")
+        composeRule.onNodeWithTag("home-current-channel-900", useUnmergedTree = true).assertIsDisplayed()
         press("home-current-channel", Key.DirectionLeft)
         waitUntilFocused("home-selected-group")
         press("home-selected-group", Key.DirectionUp)
@@ -139,6 +204,8 @@ class RemoteNavigationTest {
 
         composeRule.waitUntilAtLeastOneExists(hasTestTag("home-current-channel"), DEVICE_TIMEOUT_MS)
         waitUntilFocused("home-current-channel")
+        verifyRapidChannelSteps()
+        verifySlowConnectionRetry()
     }
 
     private fun press(tag: String, key: Key) {
