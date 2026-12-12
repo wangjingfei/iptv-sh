@@ -277,10 +277,11 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
     var exitArmedAt by remember { mutableLongStateOf(0L) }
     var showExitHint by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val groupListState = rememberLazyListState()
+    var browsingGroups by remember { mutableStateOf(false) }
+    var focusVersion by remember { mutableLongStateOf(state.homeFocusRequestVersion) }
     val channelGridState = rememberLazyGridState()
     val visibleChannels = state.visibleChannels
-    val selectedGroupIndex = state.groups.indexOf(state.selectedGroup).coerceAtLeast(0)
+    val groups = state.groups
     val preferredChannelId = state.homeFocusChannelId ?: state.lastChannelId
     val focusIndex = visibleChannels.indexOfFirst { it.id == preferredChannelId }.takeIf { it >= 0 } ?: 0
     val activeChannelId = previewChannelId?.takeIf { id -> visibleChannels.any { it.id == id } }
@@ -292,8 +293,8 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
             nowMillis = System.currentTimeMillis()
         }
     }
-    LaunchedEffect(selectedGroupIndex) {
-        groupListState.animateScrollToItem(selectedGroupIndex)
+    LaunchedEffect(groups) {
+        if (state.selectedGroup !in groups) viewModel.selectGroup("全部")
     }
     LaunchedEffect(showExitHint) {
         if (showExitHint) {
@@ -361,48 +362,51 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                LazyRow(
-                    state = groupListState,
-                    modifier = Modifier.fillMaxWidth().focusGroup().testTag("home-group-row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(state.groups, key = { _, group -> group }) { index, group ->
-                        val isSelectedGroup = group == state.selectedGroup
-                        GroupButton(
-                            label = group,
-                            selected = isSelectedGroup,
-                            onClick = { viewModel.selectGroup(group) },
-                            modifier = Modifier.height(42.dp)
-                                .then(if (isSelectedGroup) Modifier.focusRequester(selectedGroupFocus).testTag("home-selected-group") else Modifier)
-                                .focusProperties {
-                                    up = settingsFocus
-                                    down = if (visibleChannels.isNotEmpty()) firstCardFocus else FocusRequester.Cancel
-                                    if (index == 0) left = FocusRequester.Cancel
-                                    if (index == state.groups.lastIndex) right = FocusRequester.Cancel
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(
+                        Modifier.weight(0.16f).fillMaxHeight().onFocusChanged { browsingGroups = it.hasFocus }
+                            .focusGroup().verticalScroll(rememberScrollState()).padding(3.dp).testTag("home-groups"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        groups.forEachIndexed { index, group ->
+                            val isSelectedGroup = group == state.selectedGroup
+                            GroupButton(
+                                label = group,
+                                selected = isSelectedGroup,
+                                onClick = {
+                                    if (!isSelectedGroup) viewModel.selectGroup(group)
+                                    else if (visibleChannels.isNotEmpty()) runCatching { firstCardFocus.requestFocus() }
                                 },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                if (visibleChannels.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        Text(
-                            stringResource(if (state.searchQuery.isBlank()) R.string.group_empty else R.string.search_empty),
-                            color = TextMuted,
-                            fontSize = 20.sp,
-                        )
-                    }
-                    LaunchedEffect(state.selectedGroup, state.searchQuery) {
-                        if (!viewModel.isSearchFocused) {
-                            runCatching { selectedGroupFocus.requestFocus() }
+                                modifier = Modifier.fillMaxWidth().height(42.dp)
+                                    .onFocusChanged { if (it.isFocused) viewModel.selectGroup(group) }
+                                    .then(if (isSelectedGroup) Modifier.focusRequester(selectedGroupFocus).testTag("home-selected-group") else Modifier)
+                                    .focusProperties {
+                                        left = FocusRequester.Cancel
+                                        right = if (visibleChannels.isNotEmpty()) firstCardFocus else FocusRequester.Cancel
+                                        if (index == 0) up = settingsFocus
+                                        if (index == groups.lastIndex) down = FocusRequester.Cancel
+                                    },
+                            )
                         }
                     }
-                } else {
-                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (visibleChannels.isEmpty()) {
+                        Box(Modifier.fillMaxHeight().weight(0.84f), contentAlignment = Alignment.Center) {
+                            Text(
+                                stringResource(if (state.searchQuery.isBlank()) R.string.group_empty else R.string.search_empty),
+                                color = TextMuted,
+                                fontSize = 20.sp,
+                            )
+                        }
+                        LaunchedEffect(state.selectedGroup, state.searchQuery) {
+                            if (!viewModel.isSearchFocused) {
+                                runCatching { selectedGroupFocus.requestFocus() }
+                            }
+                        }
+                    } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             state = channelGridState,
-                            modifier = Modifier.weight(0.66f).fillMaxHeight(),
+                            modifier = Modifier.weight(0.54f).fillMaxHeight(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -415,7 +419,10 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                                     channel = channel,
                                     now = state.currentProgramme(channel.id, nowMillis),
                                     onPlay = { viewModel.play(channel) },
-                                    onFocus = { previewChannelId = channel.id },
+                                    onFocus = {
+                                        previewChannelId = channel.id
+                                        viewModel.rememberChannel(channel.id)
+                                    },
                                     focusTarget = isActiveChannel,
                                     modifier = Modifier.fillMaxWidth()
                                         .then(
@@ -444,13 +451,15 @@ private fun HomeScreen(state: MainUiState, viewModel: MainViewModel) {
                             onProgrammeClick = { selectedProgramme = it },
                             focusRequester = programmeFocus,
                             channelFocusRequester = firstCardFocus,
-                            modifier = Modifier.weight(0.34f),
+                            modifier = Modifier.weight(0.30f),
                         )
                         LaunchedEffect(state.selectedGroup, state.searchQuery, state.channels.size, state.homeFocusRequestVersion) {
                             channelGridState.scrollToItem(focusIndex)
                             snapshotFlow { channelGridState.layoutInfo.visibleItemsInfo.any { it.index == focusIndex } }
                                 .first { it }
-                            if (!viewModel.isSearchFocused) {
+                            val numericJump = focusVersion != state.homeFocusRequestVersion
+                            focusVersion = state.homeFocusRequestVersion
+                            if (!viewModel.isSearchFocused && (!browsingGroups || numericJump)) {
                                 runCatching { firstCardFocus.requestFocus() }
                             }
                         }
@@ -591,7 +600,7 @@ private fun GroupButton(label: String, selected: Boolean, onClick: () -> Unit, m
         onClick = onClick,
         modifier = modifier,
         selected = selected,
-    ) { Text(label) }
+    ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -763,6 +772,8 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
     val controlsFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val channel = state.selectedChannel ?: return
+    val statusChannel = state.pendingSwitchChannel ?: channel
+    val showChannelStatus = state.pendingSwitchChannel != null || state.firstFrameWait != null || state.showBuffering
     Box(
         Modifier.fillMaxSize()
             .background(Color.Black)
@@ -783,6 +794,7 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
                 PlayerView(context).apply {
                     player = viewModel.playerManager.player
                     useController = false
+                    setKeepContentOnPlayerReset(true)
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     keepScreenOn = false
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -799,17 +811,7 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
             },
             modifier = Modifier.fillMaxSize(),
         )
-        if (state.showBuffering) {
-            Column(
-                Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                CircularProgressIndicator(Modifier.size(54.dp), color = Mint)
-                Text(stringResource(R.string.opening_channel), color = TextPrimary, fontSize = 18.sp)
-            }
-        }
-        if (!state.playWhenReady && state.playbackError == null && !state.controlsVisible) {
+        if (!showChannelStatus && !state.playWhenReady && state.playbackError == null && !state.controlsVisible) {
             Row(
                 Modifier.align(Alignment.TopStart)
                     .padding(44.dp)
@@ -824,10 +826,21 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
                 Text(stringResource(R.string.paused_live_badge), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             }
         }
+        if (state.controlsVisible) {
+            PlayerOverlay(state, viewModel, channel, controlsFocus, retryFocus)
+        }
+        if (showChannelStatus) {
+            ChannelStatusBanner(
+                state = state,
+                channel = statusChannel,
+                modifier = Modifier.align(if (state.controlsVisible) Alignment.TopStart else Alignment.BottomStart)
+                    .padding(horizontal = 44.dp, vertical = 32.dp),
+            )
+        }
         state.playerNotice?.let { notice ->
             Box(
                 Modifier.align(Alignment.TopCenter)
-                    .padding(top = 44.dp)
+                    .padding(top = if (showChannelStatus && state.controlsVisible) 112.dp else 44.dp)
                     .background(Color(0xF2111517), RoundedCornerShape(6.dp))
                     .border(1.dp, Mint, RoundedCornerShape(6.dp))
                     .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -835,9 +848,6 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
             ) {
                 Text(notice, color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             }
-        }
-        if (state.controlsVisible) {
-            PlayerOverlay(state, viewModel, channel, controlsFocus, retryFocus)
         }
         if (state.numericBuffer.isNotEmpty()) {
             ChannelNumberOverlay(state.numericBuffer, Modifier.align(Alignment.TopEnd).padding(48.dp))
@@ -849,7 +859,41 @@ private fun PlayerScreen(state: MainUiState, viewModel: MainViewModel) {
     LaunchedEffect(state.controlsVisible, state.playbackError != null) {
         when {
             !state.controlsVisible -> rootFocus.requestFocus()
-            state.playbackError != null -> runCatching { retryFocus.requestFocus() }
+            state.showPlaybackRetry -> runCatching { retryFocus.requestFocus() }
+        }
+    }
+}
+
+@Composable
+private fun ChannelStatusBanner(state: MainUiState, channel: Channel, modifier: Modifier = Modifier) {
+    val pending = state.pendingSwitchChannel != null
+    val label = when {
+        pending -> R.string.channel_switch_pending
+        state.firstFrameWait == FirstFrameWait.SLOW -> R.string.channel_connection_slow
+        state.firstFrameWait != null -> R.string.opening_channel
+        else -> R.string.channel_rebuffering
+    }
+    Column(
+        modifier.widthIn(max = 312.dp)
+            .background(Color(0xF2111517), RoundedCornerShape(6.dp))
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+            .testTag("player-channel-status"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!pending && state.firstFrameWait != FirstFrameWait.STARTING) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = Mint, strokeWidth = 2.dp)
+            }
+            Text(stringResource(label), color = Mint, fontSize = 14.sp, maxLines = 1)
+        }
+        Text(
+            stringResource(R.string.quick_channel, channel.number, channel.name),
+            color = TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (pending || !state.controlsVisible) {
+            state.currentProgramme(channel.id)?.let {
+                Text(it.title, color = TextMuted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -894,12 +938,12 @@ private fun PlayerOverlay(
             nowMillis = System.currentTimeMillis()
         }
     }
-    LaunchedEffect(channel.id, quickChannels.size, state.playbackError != null) {
+    LaunchedEffect(channel.id, quickChannels.size, state.showPlaybackRetry) {
         if (quickChannels.isEmpty()) return@LaunchedEffect
         quickChannelListState.scrollToItem(currentIndex)
         snapshotFlow { quickChannelListState.layoutInfo.visibleItemsInfo.any { it.index == currentIndex } }
             .first { it }
-        if (state.playbackError == null) {
+        if (!state.showPlaybackRetry) {
             runCatching { focusRequester.requestFocus() }
         }
     }
@@ -995,19 +1039,29 @@ private fun PlayerOverlay(
                 }
                 next?.let { Text(stringResource(R.string.next_program_with_time, formatTime(it.startAt), it.title), color = TextMuted, modifier = Modifier.padding(start = 28.dp)) }
             }
-            state.playbackError?.let {
+            if (state.showPlaybackRetry) {
+                val error = state.playbackError
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Warning, null, tint = ErrorRed)
-                    Spacer(Modifier.width(8.dp)); Text(it, color = ErrorRed, modifier = Modifier.weight(1f))
+                    if (error != null) {
+                        Icon(Icons.Default.Warning, null, tint = ErrorRed)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        error ?: stringResource(R.string.channel_connection_slow),
+                        color = if (error == null) TextMuted else ErrorRed,
+                        modifier = Modifier.weight(1f),
+                    )
                     TvActionButton(
                         onClick = viewModel::retry,
                         modifier = Modifier.focusRequester(retryFocusRequester).testTag("player-retry"),
                     ) { Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.retry)) }
-                    Spacer(Modifier.width(8.dp))
-                    TvActionButton(
-                        onClick = viewModel::openDiagnostics,
-                    ) { Text(stringResource(R.string.view_diagnostics)) }
+                    if (error != null) {
+                        Spacer(Modifier.width(8.dp))
+                        TvActionButton(
+                            onClick = viewModel::openDiagnostics,
+                        ) { Text(stringResource(R.string.view_diagnostics)) }
+                    }
                 }
             }
         }

@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
 enum class AppScreen { SETUP, HOME, PLAYER, SETTINGS }
+enum class FirstFrameWait { STARTING, CONNECTING, SLOW }
 
 data class SourceDraft(val playlistUrl: String, val epgUrl: String)
 
@@ -99,6 +100,8 @@ data class MainUiState(
     val isSyncing: Boolean = false,
     val message: String? = null,
     val selectedChannel: Channel? = null,
+    val pendingSwitchChannel: Channel? = null,
+    val firstFrameWait: FirstFrameWait? = null,
     val playbackGroup: String = "全部",
     val playbackChannelIds: List<String> = emptyList(),
     val playerNotice: String? = null,
@@ -129,7 +132,8 @@ data class MainUiState(
     val shouldKeepScreenOn: Boolean get() = isPlaying
     val isPlaybackActive: Boolean get() = playWhenReady && playbackError == null
     val shouldAutoHideControls: Boolean get() = playbackError == null && playWhenReady
-    val groups: List<String> get() = listOf("全部", "收藏", "最近") + channels.map { it.group }.distinct()
+    val showPlaybackRetry: Boolean get() = playbackError != null || firstFrameWait == FirstFrameWait.SLOW
+    val groups: List<String> get() = (listOf("全部", "收藏", "最近") + channels.map { it.group }).distinct()
     val visibleChannels: List<Channel> get() {
         val grouped = when (selectedGroup) {
             "收藏" -> channels.filter { it.favorite }
@@ -429,12 +433,22 @@ class MainViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(screen = AppScreen.HOME, controlsVisible = false, playerNotice = null)
     }
     fun openSettings() { _uiState.value = _uiState.value.copy(screen = AppScreen.SETTINGS) }
-    fun selectGroup(group: String) { _uiState.value = _uiState.value.copy(selectedGroup = group) }
+    private val groupPositions = mutableMapOf<String, String>()
+
+    fun rememberChannel(channelId: String) {
+        groupPositions[_uiState.value.selectedGroup] = channelId
+    }
+
+    fun selectGroup(group: String) {
+        val state = _uiState.value
+        if (state.selectedGroup == group) return
+        _uiState.value = state.copy(selectedGroup = group, homeFocusChannelId = groupPositions[group])
+    }
     fun setSearch(query: String) { _uiState.value = _uiState.value.copy(searchQuery = query) }
 
     fun play(channel: Channel, preservePlaybackGroup: Boolean = false) {
         stopRemoteSetup()
-        switchJob?.cancel()
+        cancelPendingSwitch()
         retryJob?.cancel()
         retryCount = 0
         val current = _uiState.value
@@ -452,12 +466,7 @@ class MainViewModel @Inject constructor(
             else -> "全部" to emptyList()
         }
         val alreadyInPlayer = current.screen == AppScreen.PLAYER
-        if (alreadyInPlayer) {
-            pendingPlaybackChannel = null
-            startPlayback(channel)
-        } else {
-            pendingPlaybackChannel = channel
-        }
+        pendingPlaybackChannel = if (alreadyInPlayer) null else channel
         viewModelScope.launch { repository.markWatched(channel.id) }
         _uiState.value = current.copy(
             screen = AppScreen.PLAYER,
@@ -469,6 +478,7 @@ class MainViewModel @Inject constructor(
             playbackError = null,
             playerNotice = null,
         )
+        if (alreadyInPlayer) startPlayback(channel)
         scheduleControlsHide()
     }
 
@@ -481,25 +491,32 @@ class MainViewModel @Inject constructor(
     }
 
     fun switchChannel(delta: Int) {
-        val channels = _uiState.value.playbackChannels()
+        val state = _uiState.value
+        if (state.screen != AppScreen.PLAYER) return
+        val channels = state.playbackChannels()
         if (channels.isEmpty()) return
-        val index = channels.indexOfFirst { it.id == _uiState.value.selectedChannel?.id }.coerceAtLeast(0)
+        val from = state.pendingSwitchChannel ?: state.selectedChannel
+        val index = channels.indexOfFirst { it.id == from?.id }.coerceAtLeast(0)
         val candidate = channels[(index + delta + channels.size) % channels.size]
-        retryJob?.cancel()
-        cancelFirstFrameTimeout()
-        retryCount = 0
-        _uiState.value = _uiState.value.copy(
-            selectedChannel = candidate,
-            homeFocusChannelId = candidate.id,
-            controlsVisible = true,
-            playbackError = null,
-        )
-        switchJob?.cancel()
+        cancelPendingSwitch()
+        if (candidate.id == state.selectedChannel?.id) return
+        _uiState.value = _uiState.value.copy(pendingSwitchChannel = candidate)
         switchJob = viewModelScope.launch {
             delay(350)
+            switchJob = null
+            pendingPlaybackChannel = null
+            retryJob?.cancel()
+            retryCount = 0
+            _uiState.value = _uiState.value.copy(
+                pendingSwitchChannel = null,
+                selectedChannel = candidate,
+                homeFocusChannelId = candidate.id,
+                playbackError = null,
+                playerNotice = null,
+            )
             startPlayback(candidate)
-            repository.markWatched(candidate.id)
             scheduleControlsHide()
+            repository.markWatched(candidate.id)
         }
     }
 
@@ -508,11 +525,10 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { repository.toggleFavorite(channelId) }
     }
     fun retry() {
+        cancelPendingSwitch()
         retryJob?.cancel()
         retryCount = 0
-        _uiState.value = _uiState.value.copy(playbackError = null)
-        armFirstFrameTimeout(_uiState.value.selectedChannel?.id)
-        playerManager.retry()
+        retryPlayback()
     }
     fun toggleControls() {
         val visible = !_uiState.value.controlsVisible
@@ -725,10 +741,10 @@ class MainViewModel @Inject constructor(
         if (playbackState == Player.STATE_READY) retryCount = 0
         bufferingJob?.cancel()
         _uiState.value = _uiState.value.copy(playbackState = playbackState, showBuffering = false)
-        if (playbackState == Player.STATE_BUFFERING) {
+        if (playbackState == Player.STATE_BUFFERING && firstFrameChannelId == null) {
             bufferingJob = viewModelScope.launch {
-                delay(800)
-                if (_uiState.value.playbackState == Player.STATE_BUFFERING) {
+                delay(BUFFERING_HINT_MS)
+                if (_uiState.value.playbackState == Player.STATE_BUFFERING && firstFrameChannelId == null) {
                     _uiState.value = _uiState.value.copy(showBuffering = true)
                 }
             }
@@ -750,6 +766,7 @@ class MainViewModel @Inject constructor(
 
     override fun onPlayerError(error: PlaybackException) {
         cancelFirstFrameTimeout()
+        bufferingJob?.cancel()
         controlsJob?.cancel()
         val snapshot = playerManager.diagnosticSnapshot()
         val httpStatus = generateSequence(error as Throwable) { it.cause }
@@ -760,6 +777,7 @@ class MainViewModel @Inject constructor(
         val failure = baseFailure.copy(detail = "${baseFailure.detail} [$snapshot]")
         _uiState.value = _uiState.value.copy(
             playbackError = baseFailure.detail,
+            showBuffering = false,
             controlsVisible = true,
             lastPlaybackFailure = failure,
             lastPlaybackFailureAt = System.currentTimeMillis(),
@@ -771,8 +789,7 @@ class MainViewModel @Inject constructor(
             retryJob = viewModelScope.launch {
                 _uiState.value = _uiState.value.copy(playbackError = "${baseFailure.detail}；${delayMillis / 1000} 秒后第 $retryCount/${failure.retryDelaysMillis.size} 次重试")
                 delay(delayMillis)
-                armFirstFrameTimeout(_uiState.value.selectedChannel?.id)
-                playerManager.retry()
+                retryPlayback()
             }
         }
     }
@@ -785,18 +802,29 @@ class MainViewModel @Inject constructor(
     }
 
     private fun startPlayback(channel: Channel) {
-        val alreadyPlaying = playerManager.currentChannel.value?.id == channel.id &&
-            playerManager.player.playbackState == Player.STATE_READY
-        if (alreadyPlaying) cancelFirstFrameTimeout() else armFirstFrameTimeout(channel.id)
+        if (!playerManager.canReuseChannel(channel)) armFirstFrameTimeout(channel.id)
         playerManager.play(channel)
     }
 
-    private fun armFirstFrameTimeout(channelId: String?) {
+    private fun retryPlayback() {
+        val channel = _uiState.value.selectedChannel ?: return
+        _uiState.value = _uiState.value.copy(playbackError = null)
+        armFirstFrameTimeout(channel.id)
+        playerManager.retry()
+        scheduleControlsHide()
+    }
+
+    private fun armFirstFrameTimeout(channelId: String) {
         cancelFirstFrameTimeout()
-        if (channelId == null) return
+        bufferingJob?.cancel()
         firstFrameChannelId = channelId
+        _uiState.value = _uiState.value.copy(firstFrameWait = FirstFrameWait.STARTING, showBuffering = false)
         firstFrameJob = viewModelScope.launch {
-            delay(FIRST_FRAME_TIMEOUT_MS)
+            delay(BUFFERING_HINT_MS)
+            _uiState.value = _uiState.value.copy(firstFrameWait = FirstFrameWait.CONNECTING)
+            delay(SLOW_FIRST_FRAME_MS - BUFFERING_HINT_MS)
+            _uiState.value = _uiState.value.copy(firstFrameWait = FirstFrameWait.SLOW)
+            delay(FIRST_FRAME_TIMEOUT_MS - SLOW_FIRST_FRAME_MS)
             val isCurrentChannel = firstFrameChannelId == channelId &&
                 playerManager.player.currentMediaItem?.mediaId == channelId
             if (!isCurrentChannel || _uiState.value.screen != AppScreen.PLAYER) return@launch
@@ -807,6 +835,7 @@ class MainViewModel @Inject constructor(
             val failure = PlaybackErrorPolicy.firstFrameTimeout(snapshot)
             controlsJob?.cancel()
             _uiState.value = _uiState.value.copy(
+                firstFrameWait = null,
                 showBuffering = false,
                 controlsVisible = true,
                 playbackError = failure.detail,
@@ -820,12 +849,20 @@ class MainViewModel @Inject constructor(
         firstFrameJob?.cancel()
         firstFrameJob = null
         firstFrameChannelId = null
+        _uiState.value = _uiState.value.copy(firstFrameWait = null)
+    }
+
+    private fun cancelPendingSwitch() {
+        switchJob?.cancel()
+        switchJob = null
+        _uiState.value = _uiState.value.copy(pendingSwitchChannel = null)
     }
 
     private fun cancelPendingPlayback() {
         pendingPlaybackChannel = null
-        switchJob?.cancel()
-        switchJob = null
+        cancelPendingSwitch()
+        bufferingJob?.cancel()
+        _uiState.value = _uiState.value.copy(showBuffering = false)
         retryJob?.cancel()
         retryJob = null
         cancelFirstFrameTimeout()
@@ -888,6 +925,8 @@ class MainViewModel @Inject constructor(
 
     private companion object {
         const val FIRST_FRAME_TIMEOUT_MS = 30_000L
+        const val SLOW_FIRST_FRAME_MS = 8_000L
+        const val BUFFERING_HINT_MS = 800L
         const val PLAYER_NOTICE_DURATION_MS = 2_500L
         val DIAGNOSTIC_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
             .withZone(ZoneId.systemDefault())

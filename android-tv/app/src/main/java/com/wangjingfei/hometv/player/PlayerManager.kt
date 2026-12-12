@@ -67,12 +67,14 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
         )
     }
 
-    fun play(channel: Channel) {
-        val isActiveSameChannel = _currentChannel.value?.id == channel.id &&
+    internal fun canReuseChannel(channel: Channel): Boolean =
+        _currentChannel.value?.id == channel.id &&
             player.mediaItemCount > 0 &&
             player.playbackState != Player.STATE_IDLE &&
             player.playbackState != Player.STATE_ENDED
-        if (isActiveSameChannel) {
+
+    fun play(channel: Channel) {
+        if (canReuseChannel(channel)) {
             player.play()
             return
         }
