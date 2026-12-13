@@ -3,6 +3,9 @@
 package com.wangjingfei.hometv.player
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -18,19 +21,20 @@ import com.wangjingfei.hometv.data.Channel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.net.URI
 import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-@Singleton
-class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
+class PlayerManager @Inject constructor(@param:ApplicationContext private val context: Context) {
     private val dataSourceFactory = DefaultHttpDataSource.Factory()
         .setConnectTimeoutMs(5_000)
         .setReadTimeoutMs(15_000)
         .setAllowCrossProtocolRedirects(false)
     private val hlsMediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)
         .setAllowChunklessPreparation(false)
-    val player: ExoPlayer = ExoPlayer.Builder(context)
+    var player by mutableStateOf(createPlayer())
+        private set
+
+    private fun createPlayer(): ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
         .build()
@@ -45,11 +49,26 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
             repeatMode = Player.REPEAT_MODE_OFF
             playWhenReady = true
         }
-    private val mediaSession = MediaSession.Builder(context, player).build()
+    private val sessionId = java.util.UUID.randomUUID().toString()
+    private var mediaSession = MediaSession.Builder(context, player).setId(sessionId).build()
     private val _currentChannel = MutableStateFlow<Channel?>(null)
     val currentChannel: StateFlow<Channel?> = _currentChannel
 
     init {
+        installLiveSeek()
+    }
+
+    fun rebuild(listener: Player.Listener) {
+        val parameters = player.trackSelectionParameters
+        player.removeListener(listener)
+        release()
+        player = createPlayer().apply { trackSelectionParameters = parameters }
+        mediaSession = MediaSession.Builder(context, player).setId(sessionId).build()
+        installLiveSeek()
+        player.addListener(listener)
+    }
+
+    private fun installLiveSeek() {
         player.addListener(
             object : Player.Listener {
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -81,16 +100,7 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
         loadChannelAtLiveEdge(channel)
     }
 
-    fun retry() {
-        val channel = _currentChannel.value
-        if (channel != null) {
-            loadChannelAtLiveEdge(channel)
-        } else {
-            player.seekToDefaultPosition()
-            player.prepare()
-            player.play()
-        }
-    }
+    fun reload(channel: Channel) = loadChannelAtLiveEdge(channel)
 
     fun pause() = player.pause()
 
@@ -121,10 +131,6 @@ class PlayerManager @Inject constructor(@ApplicationContext context: Context) {
         }
         player.prepare()
         player.play()
-    }
-
-    fun togglePlayback() {
-        if (player.playWhenReady) pause() else resumeAtLiveEdge()
     }
 
     fun diagnosticSnapshot(): String {

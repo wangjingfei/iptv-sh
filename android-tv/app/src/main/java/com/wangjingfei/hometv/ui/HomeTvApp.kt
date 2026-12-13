@@ -869,6 +869,7 @@ private fun ChannelStatusBanner(state: MainUiState, channel: Channel, modifier: 
     val pending = state.pendingSwitchChannel != null
     val label = when {
         pending -> R.string.channel_switch_pending
+        state.firstFrameWait == FirstFrameWait.WAITING_FOR_SERVER -> R.string.waiting_for_server
         state.firstFrameWait == FirstFrameWait.SLOW -> R.string.channel_connection_slow
         state.firstFrameWait != null -> R.string.opening_channel
         else -> R.string.channel_rebuffering

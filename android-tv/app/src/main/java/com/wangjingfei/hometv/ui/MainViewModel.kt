@@ -1,6 +1,8 @@
 package com.wangjingfei.hometv.ui
 
 import android.content.Intent
+import android.os.SystemClock
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.PlaybackException
@@ -20,6 +22,7 @@ import com.wangjingfei.hometv.data.networkOrigin
 import com.wangjingfei.hometv.player.PlayerManager
 import com.wangjingfei.hometv.player.PlaybackErrorPolicy
 import com.wangjingfei.hometv.player.PlaybackFailure
+import com.wangjingfei.hometv.player.WakeRecovery
 import com.wangjingfei.hometv.remote.RemoteSetupCoordinator
 import com.wangjingfei.hometv.remote.RemoteSetupPhase
 import com.wangjingfei.hometv.remote.RemoteSetupSession
@@ -44,7 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 
 enum class AppScreen { SETUP, HOME, PLAYER, SETTINGS }
-enum class FirstFrameWait { STARTING, CONNECTING, SLOW }
+enum class FirstFrameWait { WAITING_FOR_SERVER, STARTING, CONNECTING, SLOW }
 
 data class SourceDraft(val playlistUrl: String, val epgUrl: String)
 
@@ -132,7 +135,8 @@ data class MainUiState(
     val shouldKeepScreenOn: Boolean get() = isPlaying
     val isPlaybackActive: Boolean get() = playWhenReady && playbackError == null
     val shouldAutoHideControls: Boolean get() = playbackError == null && playWhenReady
-    val showPlaybackRetry: Boolean get() = playbackError != null || firstFrameWait == FirstFrameWait.SLOW
+    val showPlaybackRetry: Boolean get() = playbackError != null || firstFrameWait == FirstFrameWait.SLOW ||
+        firstFrameWait == FirstFrameWait.WAITING_FOR_SERVER
     val groups: List<String> get() = (listOf("全部", "收藏", "最近") + channels.map { it.group }).distinct()
     val visibleChannels: List<Channel> get() {
         val grouped = when (selectedGroup) {
@@ -166,6 +170,7 @@ class MainViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val remoteSetupCoordinator: RemoteSetupCoordinator,
     private val appUpdateManager: AppUpdateManager,
+    private val savedState: SavedStateHandle,
 ) : ViewModel(), Player.Listener {
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -185,6 +190,11 @@ class MainViewModel @Inject constructor(
     private var pendingPlaybackChannel: Channel? = null
     private val syncMutex = Mutex()
     private var retryCount = 0
+    private val recovery = WakeRecovery()
+    private var restoreId = savedState.get<String>(PLAYING_ID)
+    private var foreground = false
+    private var restoring = false
+    private var paused = false
     @Volatile
     var isSearchFocused: Boolean = false
         private set
@@ -202,6 +212,7 @@ class MainViewModel @Inject constructor(
                     config = config,
                     screen = if (config.setupComplete && current.channels.isNotEmpty() && current.screen == AppScreen.SETUP) AppScreen.HOME else current.screen,
                 )
+                restoreTask()
             }
         }
         viewModelScope.launch {
@@ -242,6 +253,7 @@ class MainViewModel @Inject constructor(
                     channels = channels,
                     screen = if (channels.isNotEmpty() && current.config.setupComplete && current.screen == AppScreen.SETUP) AppScreen.HOME else current.screen,
                 )
+                restoreTask()
             }
         }
         viewModelScope.launch {
@@ -424,6 +436,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun openHome() {
+        savedState.remove<String>(PLAYING_ID)
         stopRemoteSetup()
         playerNoticeJob?.cancel()
         if (_uiState.value.screen == AppScreen.PLAYER) {
@@ -447,6 +460,9 @@ class MainViewModel @Inject constructor(
     fun setSearch(query: String) { _uiState.value = _uiState.value.copy(searchQuery = query) }
 
     fun play(channel: Channel, preservePlaybackGroup: Boolean = false) {
+        savedState[PLAYING_ID] = channel.id
+        paused = false
+        recovery.resetFrameBudget()
         stopRemoteSetup()
         cancelPendingSwitch()
         retryJob?.cancel()
@@ -486,7 +502,8 @@ class MainViewModel @Inject constructor(
         val pending = pendingPlaybackChannel
         if (pending != null && pending.id == channel.id && _uiState.value.screen == AppScreen.PLAYER) {
             pendingPlaybackChannel = null
-            startPlayback(pending)
+            if (restoring) recoverChannel(pending) else startPlayback(pending)
+            restoring = false
         }
     }
 
@@ -505,6 +522,9 @@ class MainViewModel @Inject constructor(
             delay(350)
             switchJob = null
             pendingPlaybackChannel = null
+            savedState[PLAYING_ID] = candidate.id
+            paused = false
+            recovery.resetFrameBudget()
             retryJob?.cancel()
             retryCount = 0
             _uiState.value = _uiState.value.copy(
@@ -525,6 +545,9 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { repository.toggleFavorite(channelId) }
     }
     fun retry() {
+        paused = false
+        savedState[PLAYING_ID] = _uiState.value.selectedChannel?.id
+        recovery.resetFrameBudget()
         cancelPendingSwitch()
         retryJob?.cancel()
         retryCount = 0
@@ -602,16 +625,24 @@ class MainViewModel @Inject constructor(
     }
 
     fun togglePlayback() {
-        playerManager.togglePlayback()
-        showControls()
+        if (playerManager.player.playWhenReady && !paused) {
+            pausePlayback()
+            showControls()
+        } else resumePlayback()
     }
 
     fun resumePlayback() {
-        playerManager.resumeAtLiveEdge()
+        paused = false
+        savedState[PLAYING_ID] = _uiState.value.selectedChannel?.id
+        if (playerManager.player.playbackState == Player.STATE_IDLE) retry() else playerManager.resumeAtLiveEdge()
         showControls()
     }
 
     fun pausePlayback() {
+        paused = true
+        savedState.remove<String>(PLAYING_ID)
+        if (firstFrameChannelId != null) playerManager.stop()
+        cancelPendingPlayback()
         playerManager.pause()
         controlsJob?.cancel()
         _uiState.value = _uiState.value.copy(controlsVisible = true)
@@ -710,6 +741,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun openDiagnostics() {
+        savedState.remove<String>(PLAYING_ID)
         cancelPendingPlayback()
         playerManager.stop()
         _uiState.value = _uiState.value.copy(screen = AppScreen.SETTINGS)
@@ -722,19 +754,52 @@ class MainViewModel @Inject constructor(
     }
 
     fun pauseForBackground() {
+        foreground = false
+        recovery.stopped(SystemClock.elapsedRealtime())
         stopRemoteSetup()
         cancelPendingPlayback()
         playerManager.stop()
     }
     fun resumeAfterForeground() {
-        if (_uiState.value.screen == AppScreen.PLAYER) _uiState.value.selectedChannel?.let(::startPlayback)
+        foreground = true
+        if (recovery.needsRebuild(SystemClock.elapsedRealtime())) {
+            playerManager.rebuild(this)
+            if (paused) playerManager.pause()
+        }
+        val state = _uiState.value
+        if (state.screen == AppScreen.PLAYER && !paused) {
+            state.selectedChannel?.let { selected ->
+                val channel = state.channels.firstOrNull { it.id == selected.id } ?: selected
+                _uiState.value = state.copy(selectedChannel = channel)
+                recoverChannel(channel)
+            }
+        }
+        restoreTask()
         if (_uiState.value.updateState is UpdateState.PermissionRequired && !appUpdateManager.requiresInstallPermission()) {
             requestUpdateInstall()
         }
     }
-    fun releasePlayer() {
-        cancelPendingPlayback()
-        playerManager.release()
+
+    private fun restoreTask() {
+        val id = restoreId ?: return
+        val state = _uiState.value
+        if (!foreground || state.screen != AppScreen.HOME || state.channels.isEmpty()) return
+        restoreId = null
+        savedState.remove<String>(PLAYING_ID)
+        val channel = state.channels.firstOrNull { it.id == id } ?: return
+        restoring = true
+        play(channel)
+    }
+
+    private fun recoverChannel(channel: Channel) {
+        retryCount = 0
+        recovery.resetFrameBudget()
+        retryJob?.cancel()
+        _uiState.value = _uiState.value.copy(playbackError = null, firstFrameWait = FirstFrameWait.WAITING_FOR_SERVER)
+        retryJob = viewModelScope.launch {
+            recovery.awaitEndpoint(channel.streamUrl)
+            startPlayback(channel)
+        }
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -765,6 +830,7 @@ class MainViewModel @Inject constructor(
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        if (!foreground || paused || _uiState.value.screen != AppScreen.PLAYER) return
         cancelFirstFrameTimeout()
         bufferingJob?.cancel()
         controlsJob?.cancel()
@@ -791,10 +857,19 @@ class MainViewModel @Inject constructor(
                 delay(delayMillis)
                 retryPlayback()
             }
+        } else if (failure.retryDelaysMillis.isNotEmpty()) {
+            val channel = _uiState.value.selectedChannel ?: return
+            retryJob = viewModelScope.launch {
+                if (recovery.awaitEndpoint(channel.streamUrl)) {
+                    retryCount = 0
+                    retryPlayback()
+                }
+            }
         }
     }
 
     override fun onRenderedFirstFrame() {
+        if (firstFrameChannelId == null) return
         if (playerManager.player.currentMediaItem?.mediaId != firstFrameChannelId) return
         cancelFirstFrameTimeout()
         _uiState.value = _uiState.value.copy(showBuffering = false, playbackError = null)
@@ -802,15 +877,17 @@ class MainViewModel @Inject constructor(
     }
 
     private fun startPlayback(channel: Channel) {
+        if (!foreground || paused || _uiState.value.selectedChannel?.id != channel.id) return
         if (!playerManager.canReuseChannel(channel)) armFirstFrameTimeout(channel.id)
         playerManager.play(channel)
     }
 
     private fun retryPlayback() {
         val channel = _uiState.value.selectedChannel ?: return
+        if (!foreground || paused || _uiState.value.screen != AppScreen.PLAYER) return
         _uiState.value = _uiState.value.copy(playbackError = null)
         armFirstFrameTimeout(channel.id)
-        playerManager.retry()
+        playerManager.reload(channel)
         scheduleControlsHide()
     }
 
@@ -842,6 +919,10 @@ class MainViewModel @Inject constructor(
                 lastPlaybackFailure = failure,
                 lastPlaybackFailureAt = System.currentTimeMillis(),
             )
+            if (recovery.takeFrameRetry()) {
+                playerManager.rebuild(this@MainViewModel)
+                retryPlayback()
+            }
         }
     }
 
@@ -859,10 +940,12 @@ class MainViewModel @Inject constructor(
     }
 
     private fun cancelPendingPlayback() {
+        numericJob?.cancel()
+        restoring = false
         pendingPlaybackChannel = null
         cancelPendingSwitch()
         bufferingJob?.cancel()
-        _uiState.value = _uiState.value.copy(showBuffering = false)
+        _uiState.value = _uiState.value.copy(showBuffering = false, numericBuffer = "")
         retryJob?.cancel()
         retryJob = null
         cancelFirstFrameTimeout()
@@ -880,6 +963,7 @@ class MainViewModel @Inject constructor(
         stopRemoteSetup()
         cancelPendingPlayback()
         playerManager.player.removeListener(this)
+        playerManager.release()
     }
 
     private fun handleRemoteSubmission(submission: RemoteSourceSubmission) {
@@ -924,6 +1008,7 @@ class MainViewModel @Inject constructor(
     }
 
     private companion object {
+        const val PLAYING_ID = "playingChannelId"
         const val FIRST_FRAME_TIMEOUT_MS = 30_000L
         const val SLOW_FIRST_FRAME_MS = 8_000L
         const val BUFFERING_HINT_MS = 800L

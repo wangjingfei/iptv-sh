@@ -40,6 +40,7 @@
     <string name="next_program_with_time">接下来 %1$s  %2$s</string>
     <string name="retry">重试</string>
     <string name="opening_channel">正在打开频道</string>
+    <string name="waiting_for_server">等待直播服务连接，恢复后自动播放</string>
     <string name="channel_switch_pending">待切换</string>
     <string name="channel_connection_slow">仍在连接，等待画面</string>
     <string name="channel_rebuffering">正在缓冲</string>
