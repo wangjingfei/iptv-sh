@@ -641,9 +641,8 @@ class MainViewModel @Inject constructor(
     fun pausePlayback() {
         paused = true
         savedState.remove<String>(PLAYING_ID)
-        retryJob?.cancel()
         if (firstFrameChannelId != null) playerManager.stop()
-        cancelFirstFrameTimeout()
+        cancelPendingPlayback()
         playerManager.pause()
         controlsJob?.cancel()
         _uiState.value = _uiState.value.copy(controlsVisible = true)
@@ -757,8 +756,6 @@ class MainViewModel @Inject constructor(
     fun pauseForBackground() {
         foreground = false
         recovery.stopped(SystemClock.elapsedRealtime())
-        numericJob?.cancel()
-        _uiState.value = _uiState.value.copy(numericBuffer = "")
         stopRemoteSetup()
         cancelPendingPlayback()
         playerManager.stop()
@@ -943,11 +940,12 @@ class MainViewModel @Inject constructor(
     }
 
     private fun cancelPendingPlayback() {
+        numericJob?.cancel()
         restoring = false
         pendingPlaybackChannel = null
         cancelPendingSwitch()
         bufferingJob?.cancel()
-        _uiState.value = _uiState.value.copy(showBuffering = false)
+        _uiState.value = _uiState.value.copy(showBuffering = false, numericBuffer = "")
         retryJob?.cancel()
         retryJob = null
         cancelFirstFrameTimeout()

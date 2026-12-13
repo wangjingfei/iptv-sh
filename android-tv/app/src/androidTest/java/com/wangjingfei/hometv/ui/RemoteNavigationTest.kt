@@ -105,7 +105,11 @@ class RemoteNavigationTest {
                 composeRule.runOnUiThread { vm.play(channel) }
                 composeRule.waitUntil(DEVICE_TIMEOUT_MS) { server.requestCount > before }
                 composeRule.runOnUiThread {
+                    vm.switchChannel(1)
+                    vm.enterDigit(9)
                     vm.pausePlayback()
+                    assertNull(vm.uiState.value.pendingSwitchChannel)
+                    assertEquals("", vm.uiState.value.numericBuffer)
                     assertEquals(false, vm.playerManager.player.playWhenReady)
                     vm.resumePlayback()
                     assertEquals(true, vm.playerManager.player.playWhenReady)
