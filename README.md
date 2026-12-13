@@ -51,6 +51,8 @@ make live-check
 
 电视客户端的交互与架构见 [Android TV 应用详细设计](docs/android-tv-player.md)。[家庭电视 0.7.4](https://github.com/wangjingfei/iptv-sh/releases/tag/v0.7.4) 于 2026-12-13 发布。签名、更新入口与设备测试见[开发验证记录](docs/android-tv-test-report.md)，实体 Sony 电视仍待复测。
 
+0.7.5 候选版增加待机唤醒重连和首帧超时自恢复，不需要更改 NAS 或路由器。实体电视隔夜待机仍待验证。
+
 首页采用左侧分组、中间双列频道、右侧节目单。连按只打开最后选中的频道，等待首帧时用小横幅显示目标频道与节目，久等可主动重试。不预加载相邻频道，也不改变 NAS 的按需 HLS 启动方式。
 
 ## 安全要求

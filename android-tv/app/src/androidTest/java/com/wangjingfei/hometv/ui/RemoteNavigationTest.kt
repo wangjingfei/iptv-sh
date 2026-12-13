@@ -92,6 +92,36 @@ class RemoteNavigationTest {
         }
     }
 
+    private fun verifyWakeRecovery() {
+        val vm = ViewModelProvider(composeRule.activity)[MainViewModel::class.java]
+        MockWebServer().use { server ->
+            repeat(10) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)) }
+            server.start()
+            val channel = vm.uiState.value.channels.first().copy(
+                id = "wake-test", streamUrl = server.url("/wake/index.m3u8").toString(),
+            )
+            repeat(2) {
+                val before = server.requestCount
+                composeRule.runOnUiThread { vm.play(channel) }
+                composeRule.waitUntil(DEVICE_TIMEOUT_MS) { server.requestCount > before }
+                composeRule.runOnUiThread {
+                    vm.pausePlayback()
+                    assertEquals(false, vm.playerManager.player.playWhenReady)
+                    vm.resumePlayback()
+                    assertEquals(true, vm.playerManager.player.playWhenReady)
+                    vm.pauseForBackground()
+                    assertNull(vm.uiState.value.firstFrameWait)
+                }
+                composeRule.waitForIdle()
+                val stopped = server.requestCount
+                composeRule.runOnUiThread { vm.resumeAfterForeground() }
+                composeRule.waitUntil(DEVICE_TIMEOUT_MS) { server.requestCount > stopped }
+                composeRule.runOnUiThread { vm.openHome() }
+                composeRule.waitUntilDoesNotExist(hasTestTag("player-root"), DEVICE_TIMEOUT_MS)
+            }
+        }
+    }
+
     @Test
     fun configuredHomeSupportsPlayerAndSettingsRemotePaths() {
         composeRule.waitUntilAtLeastOneExists(hasTestTag("home-current-channel"), DEVICE_TIMEOUT_MS)
@@ -206,6 +236,7 @@ class RemoteNavigationTest {
         waitUntilFocused("home-current-channel")
         verifyRapidChannelSteps()
         verifySlowConnectionRetry()
+        verifyWakeRecovery()
     }
 
     private fun press(tag: String, key: Key) {

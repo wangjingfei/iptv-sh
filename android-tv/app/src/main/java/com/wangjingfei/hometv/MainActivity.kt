@@ -67,9 +67,4 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.resumePendingUpdateInstall()
     }
-
-    override fun onDestroy() {
-        if (isFinishing) viewModel.releasePlayer()
-        super.onDestroy()
-    }
 }
